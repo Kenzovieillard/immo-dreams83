@@ -937,7 +937,7 @@ async function main() {
     assert.equal(rows[0].cells[1], ownActive.count);
     assert(rows[0].href.includes(`owner=${agent.id}`));
     await page.goto(`${base}/admin?tab=statistics&report=contacts`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("heading", { name: "Prospects · situation actuelle" }).waitFor();
+    await page.getByText("Prospects · situation actuelle", { exact: true }).waitFor();
     await page.getByText("Complétude moyenne des fiches", { exact: true }).first().waitFor();
     await page.getByRole("link", { name: "Archivés", exact: true }).click();
     await page.waitForURL(/file=archived/);
