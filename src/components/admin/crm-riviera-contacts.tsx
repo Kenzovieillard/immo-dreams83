@@ -6,6 +6,7 @@ import { ContactPagination } from "./contact-pagination";
 import { getContactPagination, type ContactPageSize } from "@/lib/contact-pagination";
 import type { AdminRole } from "@/types/admin";
 import { contactPermissions, contactsCsv, contactNeedsFollowUp, findContactDuplicate, getContactQueue, normalizeContactSearch } from "@/lib/contact-rules";
+import { statisticsHref } from "@/lib/statistics";
 import { CommercialDialog } from "@/components/commercial/commercial-design-ui";
 import { ContactActivities, ContactProjects, ContactRelated, ContactTasks, ContactTaskDialog, ContactWorkspaceStatus, useContactWorkspace } from "./contact-workspace";
 import {
@@ -175,8 +176,12 @@ export function CrmRivieraContacts({
   team,
   userRole = "READ_ONLY",
   onDataChanged,
+  initialQueue,
+  initialOwner,
 }: {
   onDataChanged?: () => Promise<void> | void;
+  initialQueue?: string;
+  initialOwner?: string;
   userRole?: AdminRole;
   leads: AdminCrmLead[];
   setLeads: React.Dispatch<React.SetStateAction<AdminCrmLead[]>>;
@@ -198,9 +203,14 @@ export function CrmRivieraContacts({
   properties: Property[];
   team: AdminTeamMember[];
 }) {
-  const [qualificationFilter, setQualificationFilter] = useState<ContactFilter>("ALL");
+  const queueValues: Record<string, ContactFilter> = {
+    new: "NEW", qualify: "TO_REVIEW", "follow-up": "FOLLOW_UP", qualified: "QUALIFIED", archived: "ARCHIVED",
+  };
+  const [qualificationFilter, setQualificationFilter] = useState<ContactFilter>(() =>
+    initialQueue && Object.hasOwn(queueValues, initialQueue) ? queueValues[initialQueue] : "ALL",
+  );
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("ALL");
-  const [ownerFilter, setOwnerFilter] = useState("ALL");
+  const [ownerFilter, setOwnerFilter] = useState(initialOwner ?? "ALL");
   const [sectorFilter, setSectorFilter] = useState("ALL");
   const [sourceFilter, setSourceFilter] = useState("ALL");
   const [budgetFilter, setBudgetFilter] = useState<BudgetFilter>("ALL");
@@ -215,7 +225,7 @@ export function CrmRivieraContacts({
   const permissions = contactPermissions(userRole);
   const [bulkFeedback, setBulkFeedback] = useState("");
   const [sortByName, setSortByName] = useState(false);
-  const [archiveOnly, setArchiveOnly] = useState(false);
+  const [archiveOnly, setArchiveOnly] = useState(initialQueue === "archive-review");
   function resetFilters() { setArchiveOnly(false); onSearchChange(""); setQualificationFilter("ALL"); setRoleFilter("ALL"); setOwnerFilter("ALL"); setSectorFilter("ALL"); setSourceFilter("ALL"); setBudgetFilter("ALL"); setPage(1); }
   const [queueTime, setQueueTime] = useState(() => Date.now());
   useEffect(() => {
@@ -396,6 +406,7 @@ export function CrmRivieraContacts({
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <Link href={statisticsHref("contacts")} className={rivieraSecondaryButtonClass}>Statistiques des contacts</Link>
           <Button type="button" variant="secondary" className={rivieraSecondaryButtonClass} disabled={!permissions.canExport} onClick={() => exportContacts(visibleContacts)}>
             <Download className="size-4" /> Exporter
           </Button>

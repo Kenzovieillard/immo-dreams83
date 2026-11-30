@@ -126,7 +126,7 @@ export function contactsCsv(leads: AdminCrmLead[]) {
 const newContactWindowMs = 7 * 24 * 60 * 60 * 1000;
 
 export function getContactQueue(
-  contact: Pick<AdminCrmLead, "archived" | "createdAt" | "status" | "qualificationStatus">,
+  contact: { archived: boolean; createdAt: string; status: string; qualificationStatus: string | null },
   followUpDue: boolean,
   now: number,
 ) {

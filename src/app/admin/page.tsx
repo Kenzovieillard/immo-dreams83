@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 const validTabs = new Set(["overview", "pipeline", "contacts", "estimations", "legacyReview", "properties", "agenda", "activities", "statistics", "settings"]);
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string; contact?: string; property?: string; q?: string; dossier?: string }> }) {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string; contact?: string; property?: string; q?: string; dossier?: string; file?: string; owner?: string }> }) {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
 
@@ -30,10 +30,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   }
   const initialTab = validTabs.has(query.tab ?? "") ? query.tab as CrmTab : "overview";
   const agency = await getCrmAgencyInformation();
+  const contactOwner = typeof query.owner === "string"
+    && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.owner)
+    && (session.profile.role !== "AGENT" || session.user.id === query.owner)
+    ? query.owner : undefined;
 
   return (
     <AdminDashboard
-      key={`${initialTab}:${query.contact ?? ""}:${query.property ?? ""}`}
+      key={JSON.stringify([initialTab, query.contact, query.property, query.file, contactOwner])}
       contacts={[]}
       estimations={[]}
       activities={[]}
@@ -47,6 +51,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       initialContactId={query.contact ?? null}
       initialPropertyId={query.property ?? null}
       initialSearch={query.q ?? ""}
+      initialContactQueue={query.file}
+      initialContactOwner={contactOwner}
     />
   );
 }

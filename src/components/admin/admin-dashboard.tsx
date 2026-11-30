@@ -1992,6 +1992,8 @@ type Props = {
   initialPropertyId?: string | null;
   canWriteProperties?: boolean;
   initialSearch?: string;
+  initialContactQueue?: string;
+  initialContactOwner?: string;
 };
 
 function normalizeContacts(items: ContactLead[]): AdminLead[] {
@@ -4233,6 +4235,8 @@ function LeadManager({
   onPipelineChanged,
   onOpenPipeline,
   contactSearch = "",
+  contactQueue,
+  contactOwner,
   onContactSearchChange = () => {},
   selectedContactId = null,
   onSelectedContactChange = () => {},
@@ -4253,6 +4257,8 @@ function LeadManager({
   onPipelineChanged?: () => Promise<void> | void;
   onOpenPipeline?: () => void;
   contactSearch?: string;
+  contactQueue?: string;
+  contactOwner?: string;
   onContactSearchChange?: (value: string) => void;
   selectedContactId?: string | null;
   onSelectedContactChange?: (id: string | null) => void;
@@ -4411,6 +4417,8 @@ function LeadManager({
         setLeads={setLeads}
         connected={connected}
         search={contactSearch}
+        initialQueue={contactQueue}
+        initialOwner={contactOwner}
         onSearchChange={onContactSearchChange}
         selectedContactId={selectedContactId}
         onSelectedContactChange={onSelectedContactChange}
@@ -5044,7 +5052,7 @@ function scrollToCrmSection(id: string) {
   });
 }
 
-export function AdminDashboard({ contacts, estimations, activities: initialActivities, properties, connected, userName, agencyName, userRole, initialTab = "overview", initialContactId = null, initialPropertyId = null, initialSearch = "", canWriteProperties = false }: Props) {
+export function AdminDashboard({ contacts, estimations, activities: initialActivities, properties, connected, userName, agencyName, userRole, initialTab = "overview", initialContactId = null, initialPropertyId = null, initialSearch = "", initialContactQueue, initialContactOwner, canWriteProperties = false }: Props) {
   const router = useRouter();
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(connected);
@@ -5513,6 +5521,8 @@ export function AdminDashboard({ contacts, estimations, activities: initialActiv
                   onPipelineChanged={refreshPipeline}
                   onOpenPipeline={() => changeTab("pipeline")}
                   contactSearch={contactSearch}
+                  contactQueue={initialContactQueue}
+                  contactOwner={initialContactOwner}
                   onContactSearchChange={setContactSearch}
                   selectedContactId={selectedContactId}
                   onSelectedContactChange={setSelectedContactId}

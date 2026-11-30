@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
     else {
       const db = getSupabaseAdminClient();
       if (!db) return fail("La connexion au CRM est indisponible.", 503);
-      const data = await loadStatisticsData(db, session);
+      const data = await loadStatisticsData(db, session, view);
       const advisors = data.profiles.map(({ id, full_name, is_active }) => ({
         id, label: full_name?.trim() || (id === session.user.id ? "Mon portefeuille" : "Conseiller sans nom"), active: is_active,
       })).sort((a, b) => a.label.localeCompare(b.label, "fr"));

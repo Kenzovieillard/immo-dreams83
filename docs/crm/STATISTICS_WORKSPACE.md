@@ -30,3 +30,11 @@ L’interface affiche un tiret quand la donnée, le dénominateur ou le droit ma
 - `npm run test:crm-statistics` valide périodes, calculs, périmètres, export et contrat Google avec réponses simulées.
 - `npm run verify:release` lance le lint, les suites CRM et le build de production.
 - `npm run test:crm-e2e -- --statistics` vérifie le module dans le navigateur et l’enregistrement d’un acte sur le projet de recette isolé configuré selon [la procédure CRM](COMMERCIAL_E2E.md).
+
+## Suivi actuel des prospects
+
+Statistiques → Analyse contacts affiche la situation du portefeuille au moment du chargement. Les liens ouvrent les mêmes files que le module Contacts et conservent le conseiller sélectionné. Les tendances d’acquisition, délais de réponse et conversions restent associés à la période affichée.
+
+La complétude moyenne est la part de critères renseignés dans les fiches actives. Chacun vaut un septième : téléphone ou e-mail utilisable, rôle, type de projet, secteur, budget, stade et délai. Le budget et le secteur peuvent aussi provenir d’un dossier ou d’une recherche en cours. Les bornes budgétaires n’ont pas besoin d’être toutes les deux présentes.
+
+Le score d’intérêt conserve son barème commercial et ses pénalités. La moyenne d’intérêt exclut les fiches historiques identifiées comme insuffisamment documentées, qui restent visibles dans la répartition des scores. Les fiches archivées apparaissent dans le décompte de leur file, tandis que complétude et intérêt portent sur le portefeuille actif.

@@ -922,6 +922,28 @@ async function main() {
     assert.equal((await db.from("contacts").select("archived").eq("id", archiveId).single()).data?.archived, true);
     assert.equal((await db.from("audit_logs").select("id").eq("entity_id", archiveId).eq("action", "contact.archive.suggestion.confirmed").single()).error, null);
     pass("Suggestion après deux relances, réponse reçue, blocage par dossier ou tâche et confirmation tracée");
+
+    const statistics = await api("/api/admin/statistics?view=contacts", "GET", undefined, admin.cookie);
+    const metrics = statistics.report.metrics as { label: string; value: number | null }[];
+    const completeness = metrics.find((metric) => metric.label === "Complétude moyenne des fiches")?.value;
+    assert(completeness != null && completeness >= 0 && completeness <= 100);
+    assert(metrics.some((metric) => metric.label === "Score d’intérêt moyen"));
+    await api(`/api/admin/statistics?view=contacts&advisor=${admin.id}`, "GET", undefined, agent.cookie, 403);
+    const portfolio = await api("/api/admin/statistics?view=contacts", "GET", undefined, agent.cookie);
+    assert.equal(portfolio.report.selectedAdvisor, agent.id);
+    const ownActive = await db.from("contacts").select("id", { count: "exact", head: true }).eq("assigned_to", agent.id).eq("archived", false);
+    assert.ifError(ownActive.error);
+    const rows = portfolio.report.blocks.find((block: { title: string }) => block.title === "Prospects · situation actuelle").rows;
+    assert.equal(rows[0].cells[1], ownActive.count);
+    assert(rows[0].href.includes(`owner=${agent.id}`));
+    await page.goto(`${base}/admin?tab=statistics&report=contacts`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "Prospects · situation actuelle" }).waitFor();
+    await page.getByText("Complétude moyenne des fiches", { exact: true }).first().waitFor();
+    await page.getByRole("link", { name: "Archivés", exact: true }).click();
+    await page.waitForURL(/file=archived/);
+    await page.getByRole("button", { name: /Archivés/, pressed: true }).waitFor();
+    await page.getByRole("button", { name: `${run} archivage-suggere`, exact: true }).waitFor();
+    pass("Statistiques des prospects, périmètre conseiller et navigation vers la file Contacts");
   } catch (error) {
     failure = error;
     console.error(error instanceof Error ? error.message : "Recette échouée");

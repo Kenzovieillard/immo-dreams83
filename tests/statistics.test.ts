@@ -135,3 +135,34 @@ test("GA4 et Search Console fournissent leurs métriques et peuvent tomber en pa
   assert(partial.blocks.some(block => block.title === "Search Console indisponible"));
   assert(!partial.blocks.some(block => block.title === "Conversions par type"));
 });
+
+test("le suivi prospects sépare complétude, intérêt et files actuelles du flux de la période", () => {
+  const full = {
+    ...primary, email: "prospect@example.test", contact_role: "BUYER", request_type: "Achat",
+    interest_score: 80, interest_score_basis: { stage: "defined", timeline: "4_to_6_months" },
+  };
+  const prospects: StatisticsData = {
+    ...empty,
+    contacts: [
+      full,
+      { ...primary, id: "sparse", city: "", contact_role: "UNKNOWN", request_type: "Contact Lesty", interest_score: 0, interest_score_basis: { insufficientData: true } },
+      { ...primary, id: "archive", archived: true, canonical_contact_id: "a" },
+      { ...full, id: "other", assigned_to: second, estimated_budget: 500000 },
+    ],
+    searches: [{ id: "search", contact_id: "a", assigned_to: owner, status: "active", cities: [], created_at: "2026-10-01", min_budget: 400000 }],
+    archiveSuggestionIds: ["sparse", "other"],
+    tasks: [{ id: "task", assigned_to: owner, contact_id: "a", property_id: null, due_at: "2026-11-18T10:00:00Z", completed_at: null, status: "TODO" }],
+  };
+  const own = report("contacts", prospects, owner);
+  assert.equal(value(own, "Complétude moyenne des fiches"), 50);
+  assert.equal(value(own, "Fiches entièrement renseignées"), 1);
+  assert.equal(value(own, "Score d’intérêt moyen"), 80);
+  assert.equal(value(own, "Archivages à examiner"), 1);
+  assert.equal(value(own, "Nouveaux contacts"), 2);
+  const table = own.blocks.find((block) => block.kind === "table" && block.title === "Prospects · situation actuelle");
+  assert(table?.kind === "table");
+  assert(table.rows.some((row) => row.cells[0] === "À relancer" && row.cells[1] === 1 && row.href?.includes("file=follow-up")));
+  assert(table.rows.some((row) => row.cells[0] === "Archivés" && row.cells[1] === 1));
+  assert.equal(value(report("contacts", { ...prospects, archiveSuggestionIds: null }), "Archivages à examiner"), null);
+  assert.equal(value(report("contacts", empty), "Complétude moyenne des fiches"), null);
+});

@@ -1,3 +1,4 @@
+import { prospectStatistics } from "./statistics-prospects";
 import { dayDate, parisDay, shiftAgendaDay, weekStart } from "./agenda-time";
 import { commercialLabel } from "./commercial-presentation";
 import {
@@ -203,7 +204,10 @@ export function advisorData(data: StatisticsData, advisor: string): StatisticsDa
 
 export function buildCrmStatistics(allData: StatisticsData, request: Request): StatisticsReport {
   const { view, period, now, advisors, selectedAdvisor, team, offersVisible } = request;
-  const data = selectedAdvisor ? advisorData(allData, selectedAdvisor) : allData;
+  const scopedData = selectedAdvisor ? advisorData(allData, selectedAdvisor) : allData;
+  const data = view === "contacts"
+    ? { ...scopedData, contacts: scopedData.contacts.filter((contact) => !contact.canonical_contact_id) }
+    : scopedData;
   const today = parisDay(now);
   const previous = comparisonPeriod(period);
   const buckets = timeline(period);
@@ -350,6 +354,10 @@ export function buildCrmStatistics(allData: StatisticsData, request: Request): S
   }
 
   if (view === "contacts") {
+    const portfolio = prospectStatistics(scopedData, allData, selectedAdvisor, now);
+    metrics.push(...portfolio.metrics);
+    blocks.push(...portfolio.blocks);
+    action = { label: "Ouvrir Contacts", href: contactsHref };
     const firstReplies = new Map<string, string>();
     const cohort = new Map(incoming.map(row => [row.id, row]));
     for (const message of data.interactions) {
@@ -368,7 +376,7 @@ export function buildCrmStatistics(allData: StatisticsData, request: Request): S
     metrics.push({ label: "Nouveaux contacts", value: incoming.length, change: relativeChange(incoming.length, dated(data.contacts, previous, row => row.created_at).length) },
       { label: "Taux de qualification", value: qualifiedRate(period), unit: "percent", change: relativeChange(qualifiedRate(period), qualifiedRate(previous), true) },
       { label: "Temps moyen de réponse", value: mean(delays), unit: "hours", note: `${delays.length} première(s) interaction(s) tracée(s) après la création.` },
-      { label: "Contacts actifs", value: activeContacts.length, note: currentNote });
+      { label: "Contacts exploitables", value: activeContacts.length, note: "Fiches actives, hors doublons, projets perdus et contacts sans moyen de contact." });
     const projects = dated(data.leads, period, row => row.created_at).filter(row => row.contact_id && cohort.has(row.contact_id));
     blocks.push(
       chart("bar", "Entonnoir de qualification", [["Nouveau", rate(incoming.length, incoming.length)], ["Qualifié", rate(q.length, incoming.length)], ["En recherche", rate(searching.length, incoming.length)], ["Visite", rate(visited.length, incoming.length)], ["Offre", offersVisible ? rate(visited.filter(row => offered.has(row.id)).length, incoming.length) : null]], ["Taux"], { unit: "percent", note: `Cohorte de ${incoming.length} contacts acquis. Chaque étape conserve les contacts de l’étape précédente.` }),
