@@ -8,6 +8,7 @@ import {
   contactPermissions,
   contactsCsv,
   findContactDuplicate,
+  getContactQueue,
   normalizeContactSearch,
 } from "../src/lib/contact-rules";
 import type { AdminCrmLead, PipelineTask } from "../src/types/crm";
@@ -289,4 +290,15 @@ test("à relancer signifie tâche ouverte échue du contact ou de son dossier", 
     ),
     true,
   );
+});
+
+test("les files commerciales distinguent la prochaine action du score", () => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const fresh = { archived: false, createdAt: "2026-11-29T12:00:00Z", status: "NEW", qualificationStatus: "TO_REVIEW" } as const;
+  assert.equal(getContactQueue(fresh, false, now), "NEW");
+  assert.equal(getContactQueue({ ...fresh, createdAt: "2026-11-01T12:00:00Z" }, false, now), "TO_REVIEW");
+  assert.equal(getContactQueue({ ...fresh, qualificationStatus: "NO_CONTACT" }, false, now), "TO_REVIEW");
+  assert.equal(getContactQueue({ ...fresh, qualificationStatus: "QUALIFIED" }, false, now), "QUALIFIED");
+  assert.equal(getContactQueue({ ...fresh, qualificationStatus: "QUALIFIED" }, true, now), "FOLLOW_UP");
+  assert.equal(getContactQueue({ ...fresh, archived: true }, true, now), "ARCHIVED");
 });

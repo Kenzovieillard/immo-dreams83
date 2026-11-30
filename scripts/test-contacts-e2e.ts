@@ -804,6 +804,22 @@ async function main() {
     await page.getByText(`${run} SCI`, { exact: true }).waitFor();
     await page.getByText("Budget minimal", { exact: true }).waitFor();
     pass("Critères partiels, pénalité à la création et score recalculé après rechargement");
+    const updated = await api("/api/admin/leads", "PATCH", {
+      id: uiContact.data!.id, table: "contacts", message: "Critères immobiliers validés avec le client",
+    }, admin.cookie);
+    assert.equal(updated.lead.interest_score, 40);
+    assert.equal(updated.lead.interest_score_basis.penalties.blocker, -20);
+    const readScore = async () => {
+      const result = await db.from("contacts").select("interest_score,updated_at").eq("id", uiContact.data!.id).single();
+      assert.ifError(result.error);
+      return result.data;
+    };
+    const beforeLeave = await readScore();
+    await page.goto(`${base}/admin?tab=contacts`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${base}/admin?tab=contacts&contact=${uiContact.data!.id}`, { waitUntil: "domcontentloaded" });
+    await page.getByText("40%", { exact: true }).waitFor();
+    assert.deepEqual(await readScore(), beforeLeave);
+    pass("Recalcul automatique avec pénalité après mise à jour et fiche inchangée après sortie sans modification");
     const normalized = await db
       .from("contacts")
       .select("normalized_email,normalized_phone")

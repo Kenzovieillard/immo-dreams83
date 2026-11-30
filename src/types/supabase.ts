@@ -449,7 +449,7 @@ export type Database = {
           resides_at_contact_address: boolean | null
           company_name: string | null
           company_siren: string | null
-          interest_score: number | null
+          interest_score: number
           last_contacted_at: string | null
           message: string
           name: string

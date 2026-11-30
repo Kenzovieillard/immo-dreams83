@@ -91,11 +91,13 @@ export function ContactProjects({
   canWrite,
   description,
   budget,
+  onProjectSaved,
 }: {
   state: ContactWorkspaceState;
   canWrite: boolean;
   description: string;
   budget: number | null;
+  onProjectSaved?: () => Promise<void> | void;
 }) {
   const [editing, setEditing] = useState<
     ContactWorkspace["projects"][number] | null
@@ -207,8 +209,10 @@ export function ContactProjects({
                   notes: String(form.get("notes")),
                   financingApproved: form.get("financing") === "on",
                 })
-              )
+              ) {
                 setEditing(null);
+                await onProjectSaved?.();
+              }
             }}
           >
             <div className="grid gap-4 sm:grid-cols-2">

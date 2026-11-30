@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ContactPagination } from "./contact-pagination";
 import { getContactPagination, type ContactPageSize } from "@/lib/contact-pagination";
 import type { AdminRole } from "@/types/admin";
-import { contactPermissions, contactsCsv, contactNeedsFollowUp, findContactDuplicate, normalizeContactSearch } from "@/lib/contact-rules";
+import { contactPermissions, contactsCsv, contactNeedsFollowUp, findContactDuplicate, getContactQueue, normalizeContactSearch } from "@/lib/contact-rules";
 import { CommercialDialog } from "@/components/commercial/commercial-design-ui";
 import { ContactActivities, ContactProjects, ContactRelated, ContactTasks, ContactTaskDialog, ContactWorkspaceStatus, useContactWorkspace } from "./contact-workspace";
 import {
@@ -69,21 +69,13 @@ import {
   rivieraSecondaryButtonClass,
 } from "./crm-riviera-ui";
 
-type ContactFilter = "ALL" | "NEW" | "FOLLOW_UP" | "ARCHIVED" | ContactQualificationStatus;
+type ContactFilter = "ALL" | ReturnType<typeof getContactQueue>;
 type RoleFilter = "ALL" | ContactRole;
 type BudgetFilter = "ALL" | "UNDER_300K" | "300K_700K" | "OVER_700K" | "UNKNOWN";
 type ContactView = "list" | "cards";
 type ContactDetailTab = "overview" | "project" | "activities" | "properties" | "visits" | "documents";
 type ContactActionResult = { ok: boolean; message: string };
 
-
-const qualificationOrder: Record<ContactQualificationStatus, number> = {
-  TO_REVIEW: 0,
-  QUALIFIED: 1,
-  NO_CONTACT: 2,
-  DUPLICATE: 3,
-  INACTIVE: 4,
-};
 
 function qualificationTone(status: ContactQualificationStatus) {
   if (status === "QUALIFIED") return "success" as const;
@@ -224,13 +216,22 @@ export function CrmRivieraContacts({
   const [bulkFeedback, setBulkFeedback] = useState("");
   const [sortByName, setSortByName] = useState(false);
   function resetFilters() { onSearchChange(""); setQualificationFilter("ALL"); setRoleFilter("ALL"); setOwnerFilter("ALL"); setSectorFilter("ALL"); setSourceFilter("ALL"); setBudgetFilter("ALL"); setPage(1); }
-  const followUpIds = useMemo(() => new Set(leads.filter(lead => contactNeedsFollowUp(lead.id, pipelineLeads.filter(item => item.contactId === lead.id).map(item => item.id), pipelineTasks)).map(lead => lead.id)), [leads, pipelineLeads, pipelineTasks]);
+  const [queueTime, setQueueTime] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setQueueTime(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const followUpIds = useMemo(() => new Set(leads.filter(lead => contactNeedsFollowUp(lead.id, pipelineLeads.filter(item => item.contactId === lead.id).map(item => item.id), pipelineTasks, queueTime)).map(lead => lead.id)), [leads, pipelineLeads, pipelineTasks, queueTime]);
 
   const contacts = useMemo(
     () => leads.filter((lead) => lead.kind === "contacts"),
     [leads]
   );
   const activeContacts = useMemo(() => contacts.filter((lead) => !lead.archived), [contacts]);
+  const queues = useMemo(
+    () => new Map(contacts.map((contact) => [contact.id, getContactQueue(contact, followUpIds.has(contact.id), queueTime)])),
+    [contacts, followUpIds, queueTime],
+  );
   const sectors = useMemo(() => Array.from(new Set(activeContacts.map((lead) => lead.city).filter(Boolean))).sort(), [activeContacts]);
   const sources = useMemo(() => Array.from(new Set(activeContacts.map((lead) => lead.contactSource).filter(Boolean))).sort(), [activeContacts]);
   const pipelineByContact = useMemo(() => new Map(pipelineLeads.filter((item) => item.contactId).map((item) => [item.contactId!, item])), [pipelineLeads]);
@@ -239,15 +240,9 @@ export function CrmRivieraContacts({
       contacts
         .filter((lead) => {
           const haystack = normalizeContactSearch(`${lead.name} ${lead.email} ${lead.phone} ${lead.city} ${lead.category}`);
-          const matchesStatus =
-            qualificationFilter === "ARCHIVED"
-              ? lead.archived
-              : !lead.archived && (
-                  qualificationFilter === "ALL" ||
-                  (qualificationFilter === "NEW" && lead.status === "NEW") ||
-                  (qualificationFilter === "FOLLOW_UP" && followUpIds.has(lead.id)) ||
-                  lead.qualificationStatus === qualificationFilter
-                );
+          const matchesStatus = qualificationFilter === "ALL"
+            ? !lead.archived
+            : queues.get(lead.id) === qualificationFilter;
           const pipelineLead = pipelineByContact.get(lead.id);
           const budget = lead.estimatedBudget ?? pipelineLead?.budgetMax ?? null;
           const matchesBudget = budgetFilter === "ALL" ||
@@ -267,15 +262,10 @@ export function CrmRivieraContacts({
         })
         .sort((first, second) => {
           if (sortByName) return first.name.localeCompare(second.name, "fr");
-          const firstRank = first.qualificationStatus
-            ? qualificationOrder[first.qualificationStatus]
-            : 99;
-          const secondRank = second.qualificationStatus
-            ? qualificationOrder[second.qualificationStatus]
-            : 99;
-          return firstRank - secondRank || new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime();
+          return (second.interestScore ?? 0) - (first.interestScore ?? 0)
+            || Date.parse(second.createdAt) - Date.parse(first.createdAt);
         }),
-    [contacts, normalizedSearch, qualificationFilter, roleFilter, ownerFilter, sectorFilter, sourceFilter, budgetFilter, pipelineByContact, followUpIds, sortByName]
+    [contacts, normalizedSearch, qualificationFilter, roleFilter, ownerFilter, sectorFilter, sourceFilter, budgetFilter, pipelineByContact, queues, sortByName]
   );
 
   const selectedContact =
@@ -283,7 +273,7 @@ export function CrmRivieraContacts({
   const duplicateCandidate = selectedContact ? findContactDuplicate(selectedContact, contacts) : null;
 
   const metrics = {
-    toReview: activeContacts.filter((lead) => lead.qualificationStatus === "TO_REVIEW").length,
+    toReview: activeContacts.filter((lead) => queues.get(lead.id) === "TO_REVIEW").length,
     ready: activeContacts.filter(
       (lead) =>
         lead.qualificationStatus === "QUALIFIED" &&
@@ -292,9 +282,9 @@ export function CrmRivieraContacts({
         !lead.pipelineLeadId
     ).length,
     noContact: activeContacts.filter((lead) => lead.qualificationStatus === "NO_CONTACT").length,
-    new: activeContacts.filter((lead) => lead.status === "NEW").length,
-    followUp: activeContacts.filter((lead) => followUpIds.has(lead.id)).length,
-    qualified: activeContacts.filter((lead) => lead.qualificationStatus === "QUALIFIED").length,
+    new: activeContacts.filter((lead) => queues.get(lead.id) === "NEW").length,
+    followUp: activeContacts.filter((lead) => queues.get(lead.id) === "FOLLOW_UP").length,
+    qualified: activeContacts.filter((lead) => queues.get(lead.id) === "QUALIFIED").length,
     archived: contacts.filter((lead) => lead.archived).length,
   };
 
@@ -554,6 +544,7 @@ export function CrmRivieraContacts({
             onSaveQualification={onSaveQualification}
             onCreateProspect={onCreateProspect}
             onPersist={onPersist}
+            onProjectSaved={onDataChanged}
             onOpenPipeline={onOpenPipeline}
             activities={activities}
             pipelineLead={pipelineLeads.find((item) => item.contactId === selectedContact.id || item.id === selectedContact.pipelineLeadId) ?? null}
@@ -594,7 +585,7 @@ function ContactTableRow({ lead, checked, onToggle, onOpen, team, pipelineLeads,
       <td className="px-3 py-3 font-semibold">{projectTypeLabel(lead.category) || "À préciser"}</td>
       <td className="px-3 py-3">{budget != null ? formatContactPrice(budget) : "À préciser"}</td>
       <td className="px-3 py-3">{lead.city || "À préciser"}</td>
-      <td className="px-3 py-3"><RivieraStatusBadge tone={lead.archived ? "neutral" : qualificationTone(presentation.status)}>{presentation.badge}</RivieraStatusBadge></td>
+      <td className="px-3 py-3"><RivieraStatusBadge tone={lead.archived ? "neutral" : qualificationTone(presentation.status)}>{presentation.badge}</RivieraStatusBadge><span className="mt-1 block text-xs tabular-nums">{lead.interestScore ?? 0} / 100</span></td>
       <td className="px-3 py-3">{owner?.fullName ?? owner?.email ?? "Non attribué"}</td>
       <td className="px-3 py-3 text-[11px] text-[var(--crm-riviera-text-secondary)]">{lead.lastContactedAt ? formatContactDate(lead.lastContactedAt) : formatReceivedAt(lead.createdAt)}</td>
       <td className="px-3 py-3"><button type="button" onClick={() => onOpen(lead.id)} className="min-h-9 max-w-[170px] truncate rounded-lg bg-[var(--crm-riviera-bg-accent)] px-3 text-xs font-semibold text-[var(--crm-riviera-text-action)]">{nextAction}</button></td>
@@ -607,7 +598,7 @@ function ContactCard({ lead, onOpen, checked, onToggle, owner }: { lead: AdminCr
   return (
     <article className="grid min-w-0 gap-3 rounded-2xl border border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)] p-4 shadow-[var(--crm-riviera-shadow-card)]">
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Sélectionner ${lead.name}`} />Sélectionner</label>
-      <div className="flex items-center justify-between gap-3"><RivieraStatusBadge tone={lead.archived ? "neutral" : qualificationTone(presentation.status)}>{presentation.badge}</RivieraStatusBadge><span className="text-[11px] text-[var(--crm-riviera-text-secondary)]">{formatReceivedAt(lead.createdAt)}</span></div>
+      <div className="flex items-center justify-between gap-3"><RivieraStatusBadge tone={lead.archived ? "neutral" : qualificationTone(presentation.status)}>{presentation.badge}</RivieraStatusBadge><span className="text-[11px] text-[var(--crm-riviera-text-secondary)]">{lead.interestScore ?? 0} / 100 · {formatReceivedAt(lead.createdAt)}</span></div>
       <div className="flex min-w-0 items-center gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--crm-riviera-bg-accent)] text-xs font-bold text-[var(--crm-riviera-text-action)]">{contactInitials(lead.name)}</span><div className="min-w-0"><h3 className="truncate text-sm font-semibold text-[var(--crm-riviera-text-primary)]">{lead.name}</h3><p className="mt-0.5 truncate text-[11px] text-[var(--crm-riviera-text-secondary)]">{hasRealEmail(lead.email) ? lead.email : "Email à compléter"}</p></div></div>
       <div className="h-px bg-[var(--crm-riviera-border-default)]" />
       <div className="min-w-0"><p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[var(--crm-riviera-text-primary)]"><BriefcaseBusiness className="size-3.5 shrink-0 text-[var(--crm-riviera-text-action)]" />{projectTypeLabel(lead.category) || "Projet à préciser"}</p><div className="mt-2 flex items-center justify-between gap-3 text-xs text-[var(--crm-riviera-text-secondary)]"><span className="truncate">{lead.city || "Secteur à préciser"}</span><span className="shrink-0 font-medium">{presentation.role}</span></div></div>
@@ -628,6 +619,7 @@ function QualificationPanel({
   onSaveQualification,
   onCreateProspect,
   onPersist: persistContact,
+  onProjectSaved,
   activities,
   pipelineLead,
   team,
@@ -644,6 +636,7 @@ function QualificationPanel({
   onCreateProspect: (lead: AdminCrmLead) => Promise<void>;
   onPersist: (lead: AdminCrmLead, updates: Partial<AdminCrmLead>) => Promise<boolean>;
   onOpenPipeline: () => void;
+  onProjectSaved?: () => Promise<void> | void;
   activities: Activity[];
   pipelineLead: PipelineLead | null;
   pipelineTasks: PipelineTask[];
@@ -801,7 +794,7 @@ function QualificationPanel({
       {activeTab === "project" ? (
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(320px,0.8fr)]">
           <div className="grid content-start gap-5">
-            <ContactProjects state={workspace} canWrite={canWrite} description={savedLead.message} budget={savedLead.estimatedBudget} />
+            <ContactProjects onProjectSaved={onProjectSaved} state={workspace} canWrite={canWrite} description={savedLead.message} budget={savedLead.estimatedBudget} />
             <RivieraPanel className="grid gap-4 p-5 sm:p-6"><h3 className="text-lg font-semibold">Timeline du projet</h3><ActivityTimeline lead={lead} activities={contactActivities} /></RivieraPanel>
           </div>
           <aside className="grid content-start gap-5">

@@ -119,3 +119,18 @@ export function contactsCsv(leads: AdminCrmLead[]) {
   ];
   return "\uFEFF" + rows.map((row) => row.map(cell).join(";")).join("\r\n");
 }
+
+const newContactWindowMs = 7 * 24 * 60 * 60 * 1000;
+
+export function getContactQueue(
+  contact: Pick<AdminCrmLead, "archived" | "createdAt" | "status" | "qualificationStatus">,
+  followUpDue: boolean,
+  now: number,
+) {
+  if (contact.archived) return "ARCHIVED";
+  if (followUpDue) return "FOLLOW_UP";
+  if (contact.qualificationStatus === "QUALIFIED") return "QUALIFIED";
+  if (contact.status === "NEW" && (contact.qualificationStatus == null || contact.qualificationStatus === "TO_REVIEW")
+      && Date.parse(contact.createdAt) > now - newContactWindowMs) return "NEW";
+  return "TO_REVIEW";
+}
