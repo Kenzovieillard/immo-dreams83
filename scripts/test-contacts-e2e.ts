@@ -129,6 +129,7 @@ async function createContact(
   cookie: string,
   suffix: string,
   assignedTo?: string,
+  requestType = "Achat",
 ) {
   const result = await api(
     "/api/admin/leads",
@@ -138,7 +139,7 @@ async function createContact(
       lastName: suffix,
       phone: "0600000011",
       email: `${run.toLowerCase()}-${suffix}@example.test`,
-      requestType: "Achat",
+      requestType,
       city: "Hyères",
       estimatedBudget: "450000",
       source: "AGENCY",
@@ -218,6 +219,7 @@ async function main() {
       admin.cookie,
       "suppression",
       admin.id,
+      "Autre",
     );
     pass("Création réelle de trois contacts");
     if (process.env.CRM_E2E_ONLY_MERGE === "1") {
