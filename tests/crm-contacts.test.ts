@@ -28,9 +28,9 @@ test("un projet vide ou partiel reçoit un score sans bloquer la création", () 
   assert.equal(validateContactCreationDetails({}, "Achat", "", null, errors).interestScore, 0);
   assert.equal(validateContactCreationDetails({ projectStage: "ready" }, "Achat", "", null, errors).interestScore, 25);
   const partial = validateContactCreationDetails({ minRooms: "4" }, "Achat", "Hyères", 450500.25, errors);
-  assert.equal(partial.interestScore, 32);
+  assert.equal(partial.interestScore, 30);
   assert.equal(partial.interestBasis.points.stage, 0);
-  assert.equal(partial.interestBasis.points.rooms, 7);
+  assert.equal(partial.interestBasis.points.rooms, 5);
   assert.deepEqual(errors, {});
 });
 
@@ -47,9 +47,26 @@ test("le barème atteint 100 pour un achat, un terrain ou une vente", () => {
   const sale = validateContactCreationDetails(mature, "Vente", "Toulon", 500000, {});
   assert.equal(purchase.interestScore, 100);
   assert.equal(land.interestScore, 100);
-  assert.equal(land.interestBasis.points.servicing, 5);
+  assert.equal(land.interestBasis.points.servicing, 4);
   assert.equal(land.interestBasis.points.rooms, 0);
   assert.equal(sale.interestScore, 100);
+});
+
+test("le score déduit les freins déclarés et garde son échelle de 0 à 100", () => {
+  const inputs = {
+    projectStage: "signing", projectTimeline: "under_2_weeks", message: "Projet prêt.",
+    propertyType: "house", minSurface: "90", minRooms: "4",
+  };
+  const rate = (details: Record<string, string>) => validateContactCreationDetails({ ...inputs, ...details }, "Achat", "Toulon", 450000, {});
+  assert.equal(rate({}).interestScore, 100);
+  const penalized = rate({ projectState: "paused", projectBlocker: "funding_declined" });
+  assert.equal(penalized.interestScore, 55);
+  assert.equal(penalized.penaltyPoints, -45);
+  assert.equal(penalized.interestBasis.version, 3);
+  const abandoned = rate({ projectState: "withdrawn", projectBlocker: "funding_declined" });
+  assert.equal(abandoned.interestScore, 0);
+  assert.equal(abandoned.penaltyPoints, -100);
+  assert.equal(validateContactCreationDetails({ projectBlocker: "administrative" }, "Vente", "", null, {}).interestScore, 0);
 });
 
 test("un terrain conserve ses critères et ignore les pièces, une vente conserve l’adresse", () => {

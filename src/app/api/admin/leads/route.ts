@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { validateContactCreationDetails } from "@/lib/contact-creation";
+import { validateContactCreationDetails, validateContactInterestInputs } from "@/lib/contact-creation";
 import { checkContactAccess } from "@/lib/contact-access";
 import { requireAdminSession, writeAdminAuditLog } from "@/lib/admin-auth";
 import {
@@ -21,6 +21,7 @@ import {
 } from "@/lib/lead-validation";
 import { getSupabaseAdminClient } from "@/lib/supabase";
 import type {
+  ContactInterestInputs,
   ContactQualificationStatus,
   ContactRole,
   LeadStatus,
@@ -38,6 +39,9 @@ const contactPatchShape = z.object({
   phone: optionalText, category: optionalText, city: optionalText, message: optionalText,
   address: optionalText, addressCity: optionalText, postalCode: optionalText, contactPreference: optionalText,
   residesAtContactAddress: z.boolean().nullable().optional(),
+  interestScoreInputs: z.object({
+    projectStage: optionalText, projectTimeline: optionalText, projectState: optionalText, projectBlocker: optionalText,
+  }).optional(),
   personalSituation: optionalText, profession: optionalText, currentResidence: optionalText, contactSource: optionalText,
 }).passthrough();
 
@@ -203,6 +207,7 @@ export async function PATCH(request: NextRequest) {
     profession?: string;
     currentResidence?: string;
     interestScore?: number | null;
+    interestScoreInputs?: ContactInterestInputs;
     estimatedBudget?: number | null;
     priority?: "low" | "normal" | "high" | "urgent";
     name?: string;
@@ -245,6 +250,27 @@ export async function PATCH(request: NextRequest) {
   if (payload.table === "contacts") {
     const denied = await checkContactAccess(supabase, auth.session, payload.id);
     if (denied) return NextResponse.json({ success: false, message: denied.message }, { status: denied.status });
+    if (payload.interestScoreInputs) {
+      const fieldErrors: FieldErrors = {};
+      const signals = validateContactInterestInputs(payload.interestScoreInputs, fieldErrors);
+      const firstError = Object.values(fieldErrors)[0];
+      if (firstError) return NextResponse.json({ success: false, message: firstError, fieldErrors }, { status: 400 });
+      const { data: lead, error } = await supabase.rpc("refresh_contact_interest_score", {
+        p_contact_id: payload.id,
+        p_stage: signals.stage || null,
+        p_timeline: signals.timeline || null,
+        p_state: signals.state || null,
+        p_blocker: signals.blocker || null,
+        p_agent_owner: auth.session.profile.role === "AGENT" ? auth.session.user.id : null,
+      }).maybeSingle();
+      if (error) {
+        console.error("[IMMO-DREAMS83] Contact score recalculation failed", error.code);
+        return NextResponse.json({ success: false, message: "Le score n’a pas pu être recalculé." }, { status: 500 });
+      }
+      if (!lead) return NextResponse.json({ success: false, message: "Cette fiche ne peut plus être recalculée." }, { status: 409 });
+      await writeAdminAuditLog(auth.session, "contact.interest.recalculate", "contact", lead.id);
+      return NextResponse.json({ success: true, message: "Score recalculé.", lead });
+    }
     if (payload.archived === false) {
       const current = await supabase.from("contacts").select("dedupe_status").eq("id", payload.id).single();
       if (current.error) return NextResponse.json({ success: false, message: "État du contact indisponible." }, { status: 500 });

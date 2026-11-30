@@ -3027,6 +3027,17 @@ export type Database = {
       }
     }
     Functions: {
+      refresh_contact_interest_score: {
+        Args: {
+          p_contact_id: string;
+          p_stage: string | null;
+          p_timeline: string | null;
+          p_state: string | null;
+          p_blocker: string | null;
+          p_agent_owner?: string | null;
+        };
+        Returns: Database["public"]["Tables"]["contacts"]["Row"][];
+      };
       create_manual_contact_with_search: {
         Args: { p_contact: Json; p_search: Json };
         Returns: Database["public"]["Tables"]["contacts"]["Row"][];

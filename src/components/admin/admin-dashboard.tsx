@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { contactDetailFields, isBuyerSearch, landPreferences, projectStages, projectTimelines, validateContactCreationDetails } from "@/lib/contact-creation";
+import { contactDetailFields, isBuyerSearch, landPreferences, projectBlockers, projectStages, projectStates, projectTimelines, readContactInterestInputs, validateContactCreationDetails } from "@/lib/contact-creation";
 import { commercialHrefForTab } from "@/lib/commercial-navigation";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -440,6 +440,8 @@ type ContactFormState = {
   servicing: string;
   projectStage: string;
   projectTimeline: string;
+  projectState: string;
+  projectBlocker: string;
 };
 
 const emptyContactForm: ContactFormState = {
@@ -474,6 +476,8 @@ const emptyContactForm: ContactFormState = {
   servicing: "",
   projectStage: "",
   projectTimeline: "",
+  projectState: "",
+  projectBlocker: "",
 };
 
 type PropertyFormState = {
@@ -2027,6 +2031,7 @@ function normalizeContacts(items: ContactLead[]): AdminLead[] {
     companySiren: lead.company_siren ?? "",
     interestScore: lead.interest_score ?? null,
     interestScoreEstimated: lead.interest_score_basis != null,
+    interestScoreInputs: readContactInterestInputs(lead.interest_score_basis),
     estimatedBudget: lead.estimated_budget ?? null,
     priority: lead.priority ?? "normal",
     contactSource: lead.contact_source ?? "LEGACY_IMPORT",
@@ -2102,7 +2107,7 @@ function CreateContactCard({
     ? "Non attribué"
     : assignedMember?.fullName ?? assignedMember?.email ?? "Conseiller indisponible";
   const budget = form.estimatedBudget.trim();
-  const { interestScore } = validateContactCreationDetails(
+  const { interestScore, penaltyPoints } = validateContactCreationDetails(
     form, form.requestType, form.city.trim(), budget ? Number(budget) : null, {},
   );
 
@@ -2421,11 +2426,14 @@ function CreateContactCard({
               {renderSelect("priority", "Priorité", [["low", "Basse"], ["normal", "Normale"], ["high", "Haute"], ["urgent", "Urgente"]])}
               {renderSelect("projectStage", "Stade du projet", projectStages)}
               {renderSelect("projectTimeline", "Délai du projet", projectTimelines)}
+              {renderSelect("projectState", "État d’avancement déclaré", projectStates)}
+              {renderSelect("projectBlocker", "Frein principal déclaré", projectBlockers)}
               <div className="grid content-start gap-2">
                 <p className="text-sm font-medium">Score d’intérêt estimé</p>
                 <output className="text-sm">
                   {interestScore} / 100
                 </output>
+                {penaltyPoints < 0 && <p className="text-sm text-[var(--crm-riviera-text-secondary)]">{penaltyPoints} points liés aux freins déclarés.</p>}
                 <p className="text-sm text-[var(--crm-riviera-text-secondary)]">Les critères non renseignés comptent pour 0 point.</p>
               </div>
             </div>

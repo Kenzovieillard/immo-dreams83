@@ -211,6 +211,13 @@ export type ContactLead = {
   dedupe_status?: ContactDedupeStatus;
 };
 
+export type ContactInterestInputs = {
+  projectStage: string;
+  projectTimeline: string;
+  projectState: string;
+  projectBlocker: string;
+};
+
 export type AdminCrmLead = {
   id: string;
   kind: "contacts" | "estimations";
@@ -243,6 +250,7 @@ export type AdminCrmLead = {
   companySiren?: string;
   interestScore: number | null;
   interestScoreEstimated?: boolean;
+  interestScoreInputs?: ContactInterestInputs;
   estimatedBudget: number | null;
   priority: LeadPriority;
   contactSource: string;

@@ -763,9 +763,10 @@ async function main() {
     await page.locator("#contact-companyName").fill(`${run} SCI`);
     await page.locator("#contact-companySiren").fill("123 456 789");
     await page.locator("#contact-projectStage").selectOption("signing");
+    await page.locator("#contact-projectState").selectOption("paused");
     assert.equal(await page.locator("#contact-projectStage option").count(), 9);
     assert.equal(await page.locator("#contact-projectTimeline option").count(), 9);
-    assert.equal(await page.locator("#crm-create-contact-form output").textContent(), "50 / 100");
+    assert.equal(await page.locator("#crm-create-contact-form output").textContent(), "30 / 100");
     await page.getByRole("button", { name: "Enregistrer le contact", exact: true }).click();
     await page.getByText("Renseignez un numéro de téléphone valide.", { exact: true }).waitFor();
     assert.equal(await page.locator("#contact-phone").getAttribute("aria-invalid"), "true");
@@ -777,7 +778,7 @@ async function main() {
     assert.ifError(uiContact.error);
     contacts.push(uiContact.data!.id);
     assert.equal(uiContact.data?.estimated_budget, 450500.25);
-    assert.equal(uiContact.data?.interest_score, 50);
+    assert.equal(uiContact.data?.interest_score, 30);
     assert.equal(uiContact.data?.message, "");
     assert.equal(uiContact.data?.address_city, "Toulon");
     assert.equal(uiContact.data?.resides_at_contact_address, false);
@@ -789,11 +790,20 @@ async function main() {
     assert.deepEqual(search.data, { postal_code: "83210", min_budget: 300500.25, max_budget: 450500.25, cities: ["Solliès-Pont"] });
     await page.goto(`${base}/admin?tab=contacts&contact=${uiContact.data!.id}`, { waitUntil: "domcontentloaded" });
     await page.getByRole("heading", { name: `${run} UI`, exact: true }).waitFor();
-    await page.getByText("50%", { exact: true }).waitFor();
+    await page.getByText("30%", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Ajuster le score d’intérêt", exact: true }).click();
+    const scoreDialog = page.getByRole("dialog", { name: "Ajuster le score d’intérêt" });
+    await scoreDialog.locator("#interest-update-projectState").selectOption("active");
+    await scoreDialog.locator("#interest-update-projectBlocker").selectOption("funding_declined");
+    await scoreDialog.getByRole("button", { name: "Recalculer le score", exact: true }).click();
+    await scoreDialog.waitFor({ state: "hidden" });
+    await page.getByText("35%", { exact: true }).waitFor();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByText("35%", { exact: true }).waitFor();
     await page.getByRole("tab", { name: "Projet", exact: true }).click();
     await page.getByText(`${run} SCI`, { exact: true }).waitFor();
     await page.getByText("Budget minimal", { exact: true }).waitFor();
-    pass("Création avec communes, résidence séparée, société et budget, puis rechargement de la fiche");
+    pass("Critères partiels, pénalité à la création et score recalculé après rechargement");
     const normalized = await db
       .from("contacts")
       .select("normalized_email,normalized_phone")

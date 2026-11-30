@@ -35,6 +35,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { projectBlockers, projectStages, projectStates, projectTimelines, readContactInterestInputs } from "@/lib/contact-creation";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -54,6 +55,7 @@ import type {
   AdminTeamMember,
   AdminCrmLead,
   ContactQualificationStatus,
+  ContactInterestInputs,
   ContactRole,
   LeadStatus,
   PipelineLead,
@@ -667,7 +669,7 @@ function QualificationPanel({
     return ok;
   }
   const [activeTab, setActiveTab] = useState<ContactDetailTab>("overview");
-  const [modal, setModalState] = useState<"actions" | "edit" | "owner" | "duplicate" | "archive" | "delete" | null>(null);
+  const [modal, setModalState] = useState<"actions" | "edit" | "interest" | "owner" | "duplicate" | "archive" | "delete" | null>(null);
   const setModal: typeof setModalState = value => { setDraft({}); setModalState(value); };
   const [assignmentReason, setAssignmentReason] = useState("");
   const [deleteConfirmed, setDeleteConfirmed] = useState(false);
@@ -788,6 +790,7 @@ function QualificationPanel({
               <div className="flex items-center justify-between"><h3 className="text-lg font-semibold">Score et intérêt</h3><strong className="text-2xl text-[var(--crm-riviera-text-action)]">{lead.interestScore == null ? "Non renseigné" : `${lead.interestScore}%`}</strong></div>
               <div className="h-2 overflow-hidden rounded-full bg-[var(--crm-riviera-bg-accent)]"><div className="h-full rounded-full bg-[var(--crm-riviera-bg-action)]" style={{ width: `${lead.interestScore ?? 0}%` }} /></div>
               <p className="text-sm text-[var(--crm-riviera-text-secondary)]">{lead.interestScore == null ? "Score à renseigner" : lead.interestScoreEstimated ? "Estimation calculée à partir des informations du projet." : "Score renseigné manuellement."}</p>
+              {canWrite && <Button type="button" variant="outline" onClick={() => setModal("interest")}>Ajuster le score d’intérêt</Button>}
             </RivieraPanel>
             <RivieraPanel className="grid content-start gap-4 p-5 sm:p-6"><h3 className="text-lg font-semibold">Qualification commerciale</h3><fieldset disabled={!canWrite} className="grid gap-4"><QualificationControls lead={lead} role={role} qualificationStatus={qualificationStatus} qualificationDisablesProspect={qualificationDisablesProspect} phoneValid={phoneValid} emailValid={emailValid} pendingId={pendingId} onUpdate={onUpdate} onSaveQualification={onSaveQualification} onPersist={onPersist} /></fieldset></RivieraPanel>
             <ContactTasks state={workspace} canWrite={canWrite} onCreate={() => setTaskOpen(true)} />
@@ -820,6 +823,25 @@ function QualificationPanel({
       {(activeTab === "properties" || activeTab === "visits" || activeTab === "documents") && <ContactRelated state={workspace} tab={activeTab} contactId={lead.id} canWrite={canWrite} />}
 
       {actionFeedback ? <p role="status" className="rounded-xl bg-[var(--crm-riviera-bg-accent)] p-3 text-sm font-semibold">{actionFeedback}</p> : null}
+
+      {modal === "interest" ? (
+        <ContactInterestDialog
+          initialInputs={savedLead.interestScoreInputs ?? readContactInterestInputs(null)}
+          manualScore={savedLead.interestScore !== null && !savedLead.interestScoreEstimated}
+          feedback={feedback}
+          pending={actionPending}
+          onCancel={() => setModal(null)}
+          onConfirm={async (inputs) => {
+            setActionPending(true);
+            const success = await onPersist(savedLead, { interestScoreInputs: inputs });
+            setActionPending(false);
+            if (success) {
+              setModal(null);
+              setActionFeedback("Score d’intérêt recalculé.");
+            }
+          }}
+        />
+      ) : null}
 
       {modal === "actions" ? (
         <ContactModal feedback={actionFeedback || feedback} title="Actions du contact" onClose={() => setModal(null)}>
@@ -919,6 +941,50 @@ function QualificationPanel({
 
 function ContactModal({ title, icon, children, onClose, feedback }: { title: string; icon?: React.ReactNode; children: React.ReactNode; onClose: () => void; wide?: boolean; feedback?: string }) {
   return <CommercialDialog title={title} onClose={onClose}>{icon}{feedback ? <p role="status" className="mb-4 rounded-lg bg-[var(--crm-riviera-bg-accent)] p-3 text-sm">{feedback}</p> : null}{children}</CommercialDialog>;
+}
+
+const contactInterestFields = [
+  ["projectStage", "Stade du projet", projectStages],
+  ["projectTimeline", "Délai du projet", projectTimelines],
+  ["projectState", "État d’avancement déclaré", projectStates],
+  ["projectBlocker", "Frein principal déclaré", projectBlockers],
+] as const;
+
+function ContactInterestDialog({ initialInputs, manualScore, feedback, pending, onCancel, onConfirm }: {
+  initialInputs: ContactInterestInputs;
+  manualScore: boolean;
+  feedback?: string | null;
+  pending: boolean;
+  onCancel: () => void;
+  onConfirm: (inputs: ContactInterestInputs) => Promise<void>;
+}) {
+  const [inputs, setInputs] = useState(initialInputs);
+  return (
+    <ContactModal title="Ajuster le score d’intérêt" feedback={feedback ?? undefined} onClose={onCancel}>
+      <div className="grid gap-4">
+        {manualScore && <p className="text-sm">Recalculer remplacera le score saisi manuellement.</p>}
+        {contactInterestFields.map(([field, label, choices]) => (
+          <div key={field} className="grid gap-2">
+            <Label htmlFor={`interest-update-${field}`}>{label}</Label>
+            <select
+              id={`interest-update-${field}`}
+              className="min-h-11 min-w-0 rounded-lg border px-3"
+              value={inputs[field]}
+              disabled={pending}
+              onChange={(event) => setInputs({ ...inputs, [field]: event.target.value })}
+            >
+              <option value="">À préciser</option>
+              {inputs[field] && !choices.some(([value]) => value === inputs[field]) && (
+                <option value={inputs[field]}>Valeur déclarée précédemment</option>
+              )}
+              {choices.map(([value, title, points]) => <option key={value} value={value}>{title}{points < 0 ? ` (${points} pts)` : ""}</option>)}
+            </select>
+          </div>
+        ))}
+        <ModalActions onCancel={onCancel} pending={pending} confirmLabel="Recalculer le score" onConfirm={() => onConfirm(inputs)} />
+      </div>
+    </ContactModal>
+  );
 }
 
 function ModalActions({ onCancel, onConfirm, confirmLabel, pending, disabled = false, tone = "default" }: { onCancel: () => void; onConfirm: () => void | Promise<void>; confirmLabel: string; pending: boolean; disabled?: boolean; tone?: "default" | "warning" | "danger" }) {

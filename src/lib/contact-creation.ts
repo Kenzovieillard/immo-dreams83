@@ -2,6 +2,7 @@ import { propertyTypeLabels, type PropertyType } from "@/data/properties";
 import { getStringField, type FieldErrors } from "@/lib/lead-validation";
 import { isMapPostalCode } from "@/lib/property-communes";
 import type { Tables } from "@/types/supabase";
+import type { ContactInterestInputs } from "@/types/crm";
 
 export const contactDetailFields = [
   ["address", "Numéro et rue"],
@@ -14,14 +15,14 @@ export const contactDetailFields = [
 ] as const;
 
 export const projectStages = [
-  ["exploring", "Premières démarches", 5],
-  ["needs", "Premiers critères définis", 8],
+  ["exploring", "Premières démarches", 6],
+  ["needs", "Premiers critères définis", 10],
   ["defined", "Projet défini", 15],
-  ["price_confirmed", "Financement ou prix de vente clarifié", 17],
-  ["market_started", "Recherche ou mise en vente lancée", 19],
-  ["visits_started", "Visites en cours", 21],
-  ["negotiating", "Offre ou négociation en cours", 23],
-  ["signing", "Prêt à passer à la signature", 25],
+  ["price_confirmed", "Financement ou prix de vente clarifié", 18],
+  ["market_started", "Recherche ou mise en vente lancée", 21],
+  ["visits_started", "Visites en cours", 24],
+  ["negotiating", "Offre ou négociation en cours", 27],
+  ["signing", "Prêt à passer à la signature", 30],
 ] as const;
 
 export const projectTimelines = [
@@ -37,6 +38,41 @@ export const projectTimelines = [
 
 const legacyStagePoints: Readonly<Record<string, number>> = { ready: 25 };
 const legacyTimelinePoints: Readonly<Record<string, number>> = { later: 5, medium: 12, soon: 20 };
+
+export const projectStates = [
+  ["active", "Projet actif", 0],
+  ["postponed", "Projet reporté", -12],
+  ["paused", "Projet en pause", -25],
+  ["withdrawn", "Projet abandonné", -100],
+] as const;
+
+export const projectBlockers = [
+  ["none", "Aucun frein déclaré", 0],
+  ["sale_required", "Vente préalable indispensable", -8],
+  ["administrative", "Blocage administratif ou juridique", -15],
+  ["funding_declined", "Financement refusé", -20],
+] as const;
+
+export function validateContactInterestInputs(payload: unknown, fieldErrors: FieldErrors) {
+  const stage = getStringField(payload, "projectStage");
+  const timeline = getStringField(payload, "projectTimeline");
+  const state = getStringField(payload, "projectState");
+  const blocker = getStringField(payload, "projectBlocker");
+  if (stage && getProjectPoints(stage, projectStages, legacyStagePoints) === undefined) fieldErrors.projectStage = "Choisissez un stade valide.";
+  if (timeline && getProjectPoints(timeline, projectTimelines, legacyTimelinePoints) === undefined) fieldErrors.projectTimeline = "Choisissez un délai valide.";
+  if (state && !projectStates.some(([code]) => code === state)) fieldErrors.projectState = "Choisissez un état valide.";
+  if (blocker && !projectBlockers.some(([code]) => code === blocker)) fieldErrors.projectBlocker = "Choisissez un frein valide.";
+  return { stage, timeline, state, blocker };
+}
+
+export function readContactInterestInputs(basis: unknown): ContactInterestInputs {
+  return {
+    projectStage: getStringField(basis, "stage"),
+    projectTimeline: getStringField(basis, "timeline"),
+    projectState: getStringField(basis, "state"),
+    projectBlocker: getStringField(basis, "blocker"),
+  };
+}
 
 function getProjectPoints(value: string, choices: readonly (readonly [string, string, number])[], legacy: Readonly<Record<string, number>>) {
   return choices.find(([code]) => code === value)?.[2] ?? (Object.hasOwn(legacy, value) ? legacy[value] : undefined);
@@ -60,8 +96,7 @@ function scoreContactProject(
   requestType: string,
   city: string,
   budget: number | null,
-  stage: string,
-  timeline: string,
+  { stage, timeline, state, blocker }: ReturnType<typeof validateContactInterestInputs>,
   search: SearchCriteria | null,
 ) {
   const buying = isBuyerSearch(requestType);
@@ -71,17 +106,25 @@ function scoreContactProject(
     stage: getProjectPoints(stage, projectStages, legacyStagePoints) ?? 0,
     timeline: getProjectPoints(timeline, projectTimelines, legacyTimelinePoints) ?? 0,
     description: getStringField(payload, "message") ? 5 : 0,
-    budget: budgetProvided ? (buying ? 15 : 30) : 0,
+    budget: budgetProvided ? (buying ? 15 : 25) : 0,
     city: city ? (buying ? 10 : 20) : 0,
-    propertyType: search?.property_types.some((type) => Object.hasOwn(propertyTypeLabels, type)) ? (land ? 5 : 10) : 0,
-    surface: search?.min_surface != null && Number.isFinite(search.min_surface) && search.min_surface > 0 ? 8 : 0,
-    rooms: search?.min_rooms != null && Number.isSafeInteger(search.min_rooms) && search.min_rooms > 0 ? 7 : 0,
-    constructibility: search?.land_buildable != null ? 7 : 0,
-    servicing: search?.land_serviced != null ? 5 : 0,
+    propertyType: search?.property_types.some((type) => Object.hasOwn(propertyTypeLabels, type)) ? (land ? 5 : 8) : 0,
+    surface: search?.min_surface != null && Number.isFinite(search.min_surface) && search.min_surface > 0 ? (land ? 5 : 7) : 0,
+    rooms: search?.min_rooms != null && Number.isSafeInteger(search.min_rooms) && search.min_rooms > 0 ? 5 : 0,
+    constructibility: search?.land_buildable != null ? 6 : 0,
+    servicing: search?.land_serviced != null ? 4 : 0,
   };
+  const penalties = {
+    state: projectStates.find(([code]) => code === state)?.[2] ?? 0,
+    blocker: state === "withdrawn" ? 0 : projectBlockers.find(([code]) => code === blocker)?.[2] ?? 0,
+  };
+  const positivePoints = Object.values(points).reduce((total, count) => total + count, 0);
+  const penaltyPoints = penalties.state + penalties.blocker;
   return {
-    interestScore: Object.values(points).reduce((total, score) => total + score, 0),
-    interestBasis: { version: 2, stage: stage || null, timeline: timeline || null, points },
+    interestScore: Math.max(0, Math.min(100, positivePoints + penaltyPoints)),
+    interestBasis: { version: 3, stage: stage || null, timeline: timeline || null, state: state || null, blocker: blocker || null, points, penalties },
+    positivePoints,
+    penaltyPoints,
   };
 }
 
@@ -97,10 +140,7 @@ export function validateContactCreationDetails(
     if (value.length > 250) fieldErrors[field] = "Saisissez 250 caractères au maximum.";
     return [field, value || null];
   })) as Record<(typeof contactDetailFields)[number][0], string | null>;
-  const stage = getStringField(payload, "projectStage");
-  const timeline = getStringField(payload, "projectTimeline");
-  if (stage && getProjectPoints(stage, projectStages, legacyStagePoints) === undefined) fieldErrors.projectStage = "Choisissez un stade valide.";
-  if (timeline && getProjectPoints(timeline, projectTimelines, legacyTimelinePoints) === undefined) fieldErrors.projectTimeline = "Choisissez un délai valide.";
+  const interestInputs = validateContactInterestInputs(payload, fieldErrors);
   const residenceChoice = getStringField(payload, "residenceAddress");
   const residesAtContactAddress = residenceChoice === "same" ? true : residenceChoice === "different" ? false : null;
   if (residesAtContactAddress) {
@@ -120,7 +160,7 @@ export function validateContactCreationDetails(
     companySiren: companySiren || null,
   };
   if (!buying) {
-    return { ...savedDetails, search: null, ...scoreContactProject(payload, requestType, city, budget, stage, timeline, null) };
+    return { ...savedDetails, search: null, ...scoreContactProject(payload, requestType, city, budget, interestInputs, null) };
   }
   const searchPostalCode = getStringField(payload, "searchPostalCode");
   if (searchPostalCode && !isMapPostalCode(searchPostalCode)) fieldErrors.searchPostalCode = "Saisissez un code postal à cinq chiffres.";
@@ -156,7 +196,7 @@ export function validateContactCreationDetails(
         land_serviced: parseLandPreference(servicing),
       }
     : null;
-  return { ...savedDetails, search, ...scoreContactProject(payload, requestType, city, budget, stage, timeline, search) };
+  return { ...savedDetails, search, ...scoreContactProject(payload, requestType, city, budget, interestInputs, search) };
 }
 
 function parseLandPreference(value: string) {
