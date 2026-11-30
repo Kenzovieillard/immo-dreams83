@@ -163,6 +163,13 @@ test("le suivi prospects sépare complétude, intérêt et files actuelles du fl
   assert(table?.kind === "table");
   assert(table.rows.some((row) => row.cells[0] === "À relancer" && row.cells[1] === 1 && row.href?.includes("file=follow-up")));
   assert(table.rows.some((row) => row.cells[0] === "Archivés" && row.cells[1] === 1));
+  const missing = own.blocks.find((block) => block.kind === "table" && block.title === "Informations manquantes");
+  assert(missing?.kind === "table");
+  const budget = missing.rows.find((row) => row.cells[0] === "Budget");
+  assert.equal(budget?.cells[1], 1);
+  assert(budget?.href);
+  assert(budget.href.includes("missing=budget"));
+  assert(budget.href.includes(`owner=${owner}`));
   assert.equal(value(report("contacts", { ...prospects, archiveSuggestionIds: null }), "Archivages à examiner"), null);
   assert.equal(value(report("contacts", empty), "Complétude moyenne des fiches"), null);
 });

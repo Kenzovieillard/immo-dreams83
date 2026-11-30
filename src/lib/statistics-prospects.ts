@@ -1,6 +1,5 @@
 import { getContactQueue } from "./contact-rules";
-import { hasUsableContactMethod } from "./crm";
-import { getStringField } from "./lead-validation";
+import { completenessFields, contactMissingFields, contactProjectEvidence } from "./contact-completeness";
 import { mean, rate, type StatisticsBlock, type StatisticsMetric } from "./statistics";
 import type { StatisticsData } from "./statistics-data";
 
@@ -12,16 +11,10 @@ const contactQueues = [
   ["ARCHIVED", "Archivés", "archived", "Consulter l’historique"],
 ] as const;
 
-const completenessFields = [
-  "Téléphone ou e-mail utilisable", "Rôle du contact", "Type de projet", "Secteur du projet",
-  "Budget", "Stade du projet", "Délai",
-] as const;
-const present = (value: string | null | undefined) => Boolean(value?.trim());
-const amount = (value: number | null | undefined) => value != null && Number.isFinite(value) && value >= 0;
-
-function prospectLink(advisor: string | null, queue?: string) {
+function prospectLink(advisor: string | null, queue?: string, missing?: string) {
   const params = new URLSearchParams({ tab: "contacts" });
   if (queue) params.set("file", queue);
+  if (missing) params.set("missing", missing);
   if (advisor) params.set("owner", advisor);
   return `/admin?${params}`;
 }
@@ -38,21 +31,10 @@ export function prospectStatistics(
   const activeIds = new Set(active.map((contact) => contact.id));
   const included = new Set(contacts.map((contact) => contact.id));
   const dossierContacts = new Map<string, string>();
-  const evidence = new Map<string, { hasProject: boolean; hasCity: boolean; hasBudget: boolean }>();
-  function enrich(contactId: string, hasCity: boolean, hasBudget: boolean) {
-    const previous = evidence.get(contactId);
-    evidence.set(contactId, { hasProject: true, hasCity: hasCity || Boolean(previous?.hasCity), hasBudget: hasBudget || Boolean(previous?.hasBudget) });
-  }
   for (const dossier of activityScope.leads) {
-    if (!dossier.contact_id || !included.has(dossier.contact_id)) continue;
-    dossierContacts.set(dossier.id, dossier.contact_id);
-    if (!dossier.archived && dossier.status !== "LOST" && dossier.pipeline_stage !== "BUYER_FINALIZED")
-      enrich(dossier.contact_id, present(dossier.city), amount(dossier.budget_min) || amount(dossier.budget_max));
+    if (dossier.contact_id && included.has(dossier.contact_id)) dossierContacts.set(dossier.id, dossier.contact_id);
   }
-  for (const search of activityScope.searches) {
-    if (search.status === "active" && search.contact_id && included.has(search.contact_id))
-      enrich(search.contact_id, search.cities.some(present), amount(search.min_budget) || amount(search.max_budget));
-  }
+  const evidence = contactProjectEvidence(included, activityScope.leads, activityScope.searches);
   const followUp = new Set<string>();
   for (const task of activityScope.tasks) {
     if (task.completed_at || ["COMPLETED", "CANCELLED"].includes(task.status) || !task.due_at || Date.parse(task.due_at) > now.getTime()) continue;
@@ -74,20 +56,11 @@ export function prospectStatistics(
   const interestRanges = [0, 0, 0];
   const interestScores: number[] = [];
   for (const contact of active) {
-    const project = evidence.get(contact.id);
-    const checks = [
-      hasUsableContactMethod(contact.email, contact.phone),
-      Boolean(contact.contact_role && contact.contact_role !== "UNKNOWN"),
-      /^(achat|vente|vendeur|acqu[ée]reur|terrain|estimation)$/i.test(contact.request_type?.trim() ?? "") || Boolean(project?.hasProject),
-      present(contact.city) || Boolean(project?.hasCity),
-      amount(contact.estimated_budget) || Boolean(project?.hasBudget),
-      Boolean(getStringField(contact.interest_score_basis, "stage")),
-      Boolean(getStringField(contact.interest_score_basis, "timeline")),
-    ];
-    checks.forEach((value, index) => {
-      if (value) { completeCounts[index]++; filledChecks++; }
+    const missing = new Set(contactMissingFields(contact, evidence.get(contact.id)));
+    completenessFields.forEach(([field], index) => {
+      if (!missing.has(field)) { completeCounts[index]++; filledChecks++; }
     });
-    if (checks.every(Boolean)) completedContacts++;
+    if (!missing.size) completedContacts++;
     const basis = contact.interest_score_basis;
     const lacksEvidence = basis && typeof basis === "object" && !Array.isArray(basis) && basis.insufficientData === true;
     const score = contact.interest_score;
@@ -115,8 +88,10 @@ export function prospectStatistics(
           })),
           { cells: ["Archivage à examiner", suggestions, "Examiner les suggestions"], href: prospectLink(advisor, "archive-review") },
         ], note: current, wide: true },
-      { kind: "bar", title: "Informations manquantes", series: ["Fiches actives"],
-        points: completenessFields.map((label, index) => ({ label, values: [active.length - completeCounts[index]] })), note: "Comptages par champ. Une fiche peut figurer sur plusieurs lignes." },
+      { kind: "table", title: "Informations manquantes", columns: ["Champ à renseigner", "Fiches actives"],
+        rows: completenessFields.map(([field, label], index) => ({
+          cells: [label, active.length - completeCounts[index]], href: prospectLink(advisor, undefined, field),
+        })), note: "Cliquez sur un champ pour afficher les fiches concernées. Une fiche peut figurer sur plusieurs lignes." },
       { kind: "donut", title: "Répartition des scores d’intérêt", series: ["Fiches actives"],
         points: ["0–39", "40–69", "70–100", "Données insuffisantes"].map((label, index) => ({ label, values: [index === 3 ? insufficient : interestRanges[index]] })),
         note: "Les seuils servent à la lecture du portefeuille. Les données insuffisantes sont isolées de la moyenne." },

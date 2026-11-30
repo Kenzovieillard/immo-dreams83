@@ -944,6 +944,22 @@ async function main() {
     await page.getByRole("button", { name: /Archivés/, pressed: true }).waitFor();
     await page.getByRole("button", { name: `${run} archivage-suggere`, exact: true }).waitFor();
     pass("Statistiques des prospects, périmètre conseiller et navigation vers la file Contacts");
+
+    const missingPath = "/api/admin/contacts/completeness?champ=budget";
+    const missing = await api(missingPath, "GET", undefined, agent.cookie);
+    const missingRows = portfolio.report.blocks.find((block: { title: string }) => block.title === "Informations manquantes").rows;
+    assert.equal(missing.ids.length, missingRows.find((row: { cells: unknown[] }) => row.cells[0] === "Budget").cells[1]);
+    assert(!missing.ids.includes(archiveId));
+    await api("/api/admin/contacts/completeness?champ=inconnu", "GET", undefined, agent.cookie, 400);
+    await page.goto(`${base}/admin?tab=statistics&report=contacts`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("link", { name: "Budget", exact: true }).click();
+    await page.waitForURL(/missing=budget/);
+    const missingFilter = page.getByLabel("Champ manquant");
+    await missingFilter.waitFor();
+    assert.equal(await missingFilter.inputValue(), "budget");
+    await page.getByRole("button", { name: /^À relancer/ }).click();
+    assert.equal(await missingFilter.inputValue(), "budget");
+    pass("Champ manquant depuis les statistiques, cohérence API et combinaison avec la file de relance");
   } catch (error) {
     failure = error;
     console.error(error instanceof Error ? error.message : "Recette échouée");

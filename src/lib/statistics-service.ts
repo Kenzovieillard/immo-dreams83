@@ -8,7 +8,7 @@ import { canSeeSales, type StatisticsData } from "./statistics-data";
 type Page<T> = PromiseLike<{ data: T[] | null; error: { code: string; message: string } | null }>;
 const pageSize = 500;
 
-async function readAll<T>(label: string, read: (from: number, to: number) => Page<T>): Promise<T[]> {
+export async function readAll<T>(label: string, read: (from: number, to: number) => Page<T>): Promise<T[]> {
   const rows: T[] = [];
   for (let from = 0; ; from += pageSize) {
     const page = await read(from, from + pageSize - 1);

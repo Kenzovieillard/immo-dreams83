@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 const validTabs = new Set(["overview", "pipeline", "contacts", "estimations", "legacyReview", "properties", "agenda", "activities", "statistics", "settings"]);
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string; contact?: string; property?: string; q?: string; dossier?: string; file?: string; owner?: string }> }) {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string; contact?: string; property?: string; q?: string; dossier?: string; file?: string; owner?: string; missing?: string }> }) {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
 
@@ -37,7 +37,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
   return (
     <AdminDashboard
-      key={JSON.stringify([initialTab, query.contact, query.property, query.file, contactOwner])}
+      key={JSON.stringify([initialTab, query.contact, query.property, query.file, contactOwner, query.missing])}
       contacts={[]}
       estimations={[]}
       activities={[]}
@@ -53,6 +53,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       initialSearch={query.q ?? ""}
       initialContactQueue={query.file}
       initialContactOwner={contactOwner}
+      initialContactMissing={query.missing}
     />
   );
 }

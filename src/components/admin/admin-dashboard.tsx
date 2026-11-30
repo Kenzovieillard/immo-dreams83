@@ -1994,6 +1994,7 @@ type Props = {
   initialSearch?: string;
   initialContactQueue?: string;
   initialContactOwner?: string;
+  initialContactMissing?: string;
 };
 
 function normalizeContacts(items: ContactLead[]): AdminLead[] {
@@ -4237,6 +4238,7 @@ function LeadManager({
   contactSearch = "",
   contactQueue,
   contactOwner,
+  contactMissing,
   onContactSearchChange = () => {},
   selectedContactId = null,
   onSelectedContactChange = () => {},
@@ -4259,6 +4261,7 @@ function LeadManager({
   contactSearch?: string;
   contactQueue?: string;
   contactOwner?: string;
+  contactMissing?: string;
   onContactSearchChange?: (value: string) => void;
   selectedContactId?: string | null;
   onSelectedContactChange?: (id: string | null) => void;
@@ -4419,6 +4422,7 @@ function LeadManager({
         search={contactSearch}
         initialQueue={contactQueue}
         initialOwner={contactOwner}
+        initialMissing={contactMissing}
         onSearchChange={onContactSearchChange}
         selectedContactId={selectedContactId}
         onSelectedContactChange={onSelectedContactChange}
@@ -5052,7 +5056,7 @@ function scrollToCrmSection(id: string) {
   });
 }
 
-export function AdminDashboard({ contacts, estimations, activities: initialActivities, properties, connected, userName, agencyName, userRole, initialTab = "overview", initialContactId = null, initialPropertyId = null, initialSearch = "", initialContactQueue, initialContactOwner, canWriteProperties = false }: Props) {
+export function AdminDashboard({ contacts, estimations, activities: initialActivities, properties, connected, userName, agencyName, userRole, initialTab = "overview", initialContactId = null, initialPropertyId = null, initialSearch = "", initialContactQueue, initialContactOwner, initialContactMissing, canWriteProperties = false }: Props) {
   const router = useRouter();
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(connected);
@@ -5523,6 +5527,7 @@ export function AdminDashboard({ contacts, estimations, activities: initialActiv
                   contactSearch={contactSearch}
                   contactQueue={initialContactQueue}
                   contactOwner={initialContactOwner}
+                  contactMissing={initialContactMissing}
                   onContactSearchChange={setContactSearch}
                   selectedContactId={selectedContactId}
                   onSelectedContactChange={setSelectedContactId}

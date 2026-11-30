@@ -7,6 +7,7 @@ import { getContactPagination, type ContactPageSize } from "@/lib/contact-pagina
 import type { AdminRole } from "@/types/admin";
 import { contactPermissions, contactsCsv, contactNeedsFollowUp, findContactDuplicate, getContactQueue, normalizeContactSearch } from "@/lib/contact-rules";
 import { statisticsHref } from "@/lib/statistics";
+import { completenessFields, type CompletenessField } from "@/lib/contact-completeness";
 import { CommercialDialog } from "@/components/commercial/commercial-design-ui";
 import { ContactActivities, ContactProjects, ContactRelated, ContactTasks, ContactTaskDialog, ContactWorkspaceStatus, useContactWorkspace } from "./contact-workspace";
 import {
@@ -178,10 +179,12 @@ export function CrmRivieraContacts({
   onDataChanged,
   initialQueue,
   initialOwner,
+  initialMissing,
 }: {
   onDataChanged?: () => Promise<void> | void;
   initialQueue?: string;
   initialOwner?: string;
+  initialMissing?: string;
   userRole?: AdminRole;
   leads: AdminCrmLead[];
   setLeads: React.Dispatch<React.SetStateAction<AdminCrmLead[]>>;
@@ -214,6 +217,16 @@ export function CrmRivieraContacts({
   const [sectorFilter, setSectorFilter] = useState("ALL");
   const [sourceFilter, setSourceFilter] = useState("ALL");
   const [budgetFilter, setBudgetFilter] = useState<BudgetFilter>("ALL");
+  const [missingField, setMissingField] = useState<CompletenessField | "">(
+    () => completenessFields.find(([field]) => field === initialMissing)?.[0] ?? "",
+  );
+  const [missingAttempt, setMissingAttempt] = useState(0);
+  const [missingResult, setMissingResult] = useState<{
+    field: CompletenessField;
+    leads: AdminCrmLead[];
+    attempt: number;
+    ids: Set<string> | null;
+  } | null>(null);
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkOwner, setBulkOwner] = useState("UNASSIGNED");
@@ -226,7 +239,28 @@ export function CrmRivieraContacts({
   const [bulkFeedback, setBulkFeedback] = useState("");
   const [sortByName, setSortByName] = useState(false);
   const [archiveOnly, setArchiveOnly] = useState(initialQueue === "archive-review");
-  function resetFilters() { setArchiveOnly(false); onSearchChange(""); setQualificationFilter("ALL"); setRoleFilter("ALL"); setOwnerFilter("ALL"); setSectorFilter("ALL"); setSourceFilter("ALL"); setBudgetFilter("ALL"); setPage(1); }
+  function resetFilters() { setArchiveOnly(false); onSearchChange(""); setQualificationFilter("ALL"); setRoleFilter("ALL"); setOwnerFilter("ALL"); setSectorFilter("ALL"); setSourceFilter("ALL"); setBudgetFilter("ALL"); setMissingField(""); setPage(1); }
+  useEffect(() => {
+    if (!missingField) return;
+    const controller = new AbortController();
+    const field = missingField;
+    async function loadMissingContacts() {
+      try {
+        const response = await fetch(`/api/admin/contacts/completeness?champ=${field}`, { signal: controller.signal, cache: "no-store" });
+        if (!response.ok) throw new Error("Impossible de charger les contacts à compléter.");
+        const { ids } = await response.json() as { ids: string[] };
+        if (!controller.signal.aborted) setMissingResult({ field, leads, attempt: missingAttempt, ids: new Set(ids) });
+      } catch {
+        if (!controller.signal.aborted) setMissingResult({ field, leads, attempt: missingAttempt, ids: null });
+      }
+    }
+    void loadMissingContacts();
+    return () => controller.abort();
+  }, [missingField, leads, missingAttempt]);
+  const currentMissingResult = missingResult?.field === missingField && missingResult.leads === leads && missingResult.attempt === missingAttempt
+    ? missingResult
+    : null;
+  const missingIds = currentMissingResult?.ids;
   const [queueTime, setQueueTime] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setQueueTime(Date.now()), 60_000);
@@ -265,6 +299,7 @@ export function CrmRivieraContacts({
           return (
             (!normalizedSearch || haystack.includes(normalizedSearch)) &&
             matchesStatus &&
+            (!missingField || Boolean(missingIds?.has(lead.id))) &&
             (!archiveOnly || Boolean(lead.archiveSuggestion)) &&
             (roleFilter === "ALL" || lead.contactRole === roleFilter) &&
             (ownerFilter === "ALL" || (ownerFilter === "UNASSIGNED" ? !lead.assignedTo : lead.assignedTo === ownerFilter)) &&
@@ -279,7 +314,7 @@ export function CrmRivieraContacts({
           return (archiveOnly ? -scoreDifference : scoreDifference)
             || Date.parse(second.createdAt) - Date.parse(first.createdAt);
         }),
-    [contacts, normalizedSearch, qualificationFilter, roleFilter, ownerFilter, sectorFilter, sourceFilter, budgetFilter, pipelineByContact, queues, sortByName, archiveOnly]
+    [contacts, normalizedSearch, qualificationFilter, roleFilter, ownerFilter, sectorFilter, sourceFilter, budgetFilter, missingField, missingIds, pipelineByContact, queues, sortByName, archiveOnly]
   );
 
   const selectedContact =
@@ -314,6 +349,7 @@ export function CrmRivieraContacts({
 
   function selectFilter(filter: ContactFilter) {
     setArchiveOnly(false);
+    if (filter === "ARCHIVED") setMissingField("");
     setQualificationFilter(filter);
     setPage(1);
     onSelectedContactChange(null);
@@ -442,7 +478,7 @@ export function CrmRivieraContacts({
       <div className="grid gap-4">
         <RivieraPanel className={cn("grid content-start", selectedContact && "hidden")}>
           <div className="flex flex-col gap-3 border-b border-[var(--crm-riviera-border-default)] p-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
               <div className="relative w-full sm:max-w-[280px]">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--crm-riviera-text-secondary)]" />
                 <Input
@@ -470,6 +506,21 @@ export function CrmRivieraContacts({
                   {team.filter((member) => member.isActive).map((member) => <SelectItem key={member.id} value={member.id}>{member.fullName ?? member.email}</SelectItem>)}
                 </SelectContent>
               </Select>
+              <select
+                aria-label="Champ manquant"
+                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm sm:w-auto"
+                value={missingField}
+                onChange={(event) => {
+                  const field = completenessFields.find(([key]) => key === event.target.value)?.[0] ?? "";
+                  setMissingField(field);
+                  setMissingAttempt((attempt) => attempt + 1);
+                  if (field && qualificationFilter === "ARCHIVED") setQualificationFilter("ALL");
+                  setPage(1);
+                }}
+              >
+                <option value="">Tous les champs</option>
+                {completenessFields.map(([field, label]) => <option key={field} value={field}>{label} manquant</option>)}
+              </select>
               <Button type="button" variant="outline" className="h-10 rounded-lg" aria-expanded={advancedFiltersOpen} onClick={() => setAdvancedFiltersOpen((value) => !value)}>
                 <SlidersHorizontal className="size-4" /> Plus de filtres
               </Button>
@@ -489,7 +540,7 @@ export function CrmRivieraContacts({
               <Button type="button" variant="ghost" onClick={resetFilters}>Réinitialiser</Button>
             </div>
             <div className="flex items-center justify-between gap-3 sm:justify-end">
-              <span className="text-xs font-medium text-[var(--crm-riviera-text-secondary)]">{visibleContacts.length} résultat{visibleContacts.length > 1 ? "s" : ""}</span>
+              {!missingField || missingIds ? <span className="text-xs font-medium text-[var(--crm-riviera-text-secondary)]">{visibleContacts.length} résultat{visibleContacts.length > 1 ? "s" : ""}</span> : null}
               <div className="flex rounded-lg bg-[var(--crm-riviera-bg-canvas)] p-0.5" role="group" aria-label="Présentation des contacts">
                 <button type="button" onClick={() => setView("list")} aria-label="Vue liste" aria-pressed={view === "list"} className={cn("grid size-8 place-items-center rounded-md", view === "list" && "bg-[var(--crm-riviera-bg-surface)] text-[var(--crm-riviera-text-action)] shadow-sm")}><List className="size-4" /></button>
                 <button type="button" onClick={() => setView("cards")} aria-label="Vue cartes" aria-pressed={view === "cards"} className={cn("grid size-8 place-items-center rounded-md", view === "cards" && "bg-[var(--crm-riviera-bg-surface)] text-[var(--crm-riviera-text-action)] shadow-sm")}><Grid2X2 className="size-4" /></button>
@@ -533,7 +584,13 @@ export function CrmRivieraContacts({
             </p>
           ) : null}
 
-          {paginatedContacts.length ? (
+          {missingField && !missingIds ? (
+            <div className="p-5 text-sm" role={currentMissingResult ? "alert" : "status"}>
+              {currentMissingResult ? (
+                <>Impossible de charger les fiches à compléter. <Button type="button" variant="outline" onClick={() => setMissingAttempt((attempt) => attempt + 1)}>Réessayer</Button></>
+              ) : "Chargement des fiches à compléter…"}
+            </div>
+          ) : paginatedContacts.length ? (
             <>
               {view === "list" ? (
                 <div className="hidden overflow-x-auto md:block">

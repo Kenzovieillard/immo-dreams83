@@ -37,4 +37,6 @@ Statistiques → Analyse contacts affiche la situation du portefeuille au moment
 
 La complétude moyenne est la part de critères renseignés dans les fiches actives. Chacun vaut un septième : téléphone ou e-mail utilisable, rôle, type de projet, secteur, budget, stade et délai. Le budget et le secteur peuvent aussi provenir d’un dossier ou d’une recherche en cours. Les bornes budgétaires n’ont pas besoin d’être toutes les deux présentes.
 
+Dans « Informations manquantes », cliquez sur un champ pour ouvrir les fiches actives concernées. Le filtre conserve le conseiller sélectionné et peut se combiner avec la file « À relancer ».
+
 Le score d’intérêt conserve son barème commercial et ses pénalités. La moyenne d’intérêt exclut les fiches historiques identifiées comme insuffisamment documentées, qui restent visibles dans la répartition des scores. Les fiches archivées apparaissent dans le décompte de leur file, tandis que complétude et intérêt portent sur le portefeuille actif.
