@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { contactDetailFields, isBuyerSearch, landPreferences, projectStages, projectTimelines, validateContactCreationDetails } from "@/lib/contact-creation";
 import { commercialHrefForTab } from "@/lib/commercial-navigation";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -416,6 +417,20 @@ type ContactFormState = {
   source: string;
   assignedTo: string;
   message: string;
+  address: string;
+  postalCode: string;
+  contactPreference: string;
+  personalSituation: string;
+  profession: string;
+  currentResidence: string;
+  priority: string;
+  propertyType: string;
+  minSurface: string;
+  minRooms: string;
+  constructibility: string;
+  servicing: string;
+  projectStage: string;
+  projectTimeline: string;
 };
 
 const emptyContactForm: ContactFormState = {
@@ -429,6 +444,20 @@ const emptyContactForm: ContactFormState = {
   source: "AGENCY",
   assignedTo: "UNASSIGNED",
   message: "",
+  address: "",
+  postalCode: "",
+  contactPreference: "",
+  personalSituation: "",
+  profession: "",
+  currentResidence: "",
+  priority: "normal",
+  propertyType: "",
+  minSurface: "",
+  minRooms: "",
+  constructibility: "",
+  servicing: "",
+  projectStage: "",
+  projectTimeline: "",
 };
 
 type PropertyFormState = {
@@ -1977,6 +2006,7 @@ function normalizeContacts(items: ContactLead[]): AdminLead[] {
     profession: lead.profession ?? "",
     currentResidence: lead.current_residence ?? "",
     interestScore: lead.interest_score ?? null,
+    interestScoreEstimated: lead.interest_score_basis != null,
     estimatedBudget: lead.estimated_budget ?? null,
     priority: lead.priority ?? "normal",
     contactSource: lead.contact_source ?? "LEGACY_IMPORT",
@@ -2030,93 +2060,95 @@ function normalizeEstimations(items: EstimationLead[]): AdminLead[] {
 function CreateContactCard({
   setLeads,
   connected,
-  open,
-  onOpenChange,
+  onClose,
   onCreated,
   team,
 }: {
   setLeads: React.Dispatch<React.SetStateAction<AdminLead[]>>;
   connected: boolean;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
   onCreated: (id: string) => void;
   team: AdminTeamMember[];
 }) {
   const [form, setForm] = useState<ContactFormState>(emptyContactForm);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof ContactFormState, string>>>({});
+  const submissionPending = useRef(false);
+  const searching = isBuyerSearch(form.requestType);
+  const land = form.requestType === "Terrain" || form.propertyType === "land";
+  const budget = form.estimatedBudget.trim();
+  const { interestScore } = validateContactCreationDetails(
+    form, form.requestType, form.city.trim(), budget ? Number(budget) : null, {},
+  );
 
   function updateField(field: keyof ContactFormState, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
+    setFieldErrors((current) => ({ ...current, [field]: undefined }));
   }
 
-  function createLocalLead() {
-    const now = new Date().toISOString();
-    const id =
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID()
-        : `local-contact-${Date.now()}`;
+  function fieldErrorAttributes(field: keyof ContactFormState) {
+    return fieldErrors[field]
+      ? { "aria-invalid": true as const, "aria-describedby": `create-contact-error-${field}` }
+      : {};
+  }
 
-    setLeads((current) => [
-      {
-        id,
-        kind: "contacts",
-        createdAt: now,
-        name: `${form.firstName.trim()} ${form.lastName.trim()}`.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim() || "Non renseigné",
-        category: form.requestType,
-        city: form.city.trim() || "Non renseignée",
-        message: form.message.trim(),
-        status: "NEW",
-        notes: "",
-        archived: false,
-        contactRole: deriveContactRole(form.requestType),
-        qualificationStatus: hasUsableContactMethod(form.email, form.phone) ? "TO_REVIEW" : "NO_CONTACT",
-        qualificationSource: "AUTO",
-        activeProspect: hasUsableContactMethod(form.email, form.phone),
-        qualifiedAt: null,
-        pipelineLeadId: null,
-        assignedTo: form.assignedTo === "UNASSIGNED" ? null : form.assignedTo,
-        address: "",
-        postalCode: "",
-        contactPreference: "",
-        personalSituation: "",
-        profession: "",
-        currentResidence: "",
-        interestScore: null,
-        estimatedBudget: form.estimatedBudget ? Number(form.estimatedBudget) : null,
-        priority: "normal",
-        contactSource: form.source,
-        lastContactedAt: null,
-        normalizedEmail: form.email.trim().toLowerCase() || null,
-        normalizedPhone: form.phone.replace(/\D/g, "") || null,
-        canonicalContactId: null,
-        dedupeStatus: "UNREVIEWED",
-      },
-      ...current,
-    ]);
+  function renderFieldError(field: keyof ContactFormState) {
+    return fieldErrors[field] ? (
+      <p id={`create-contact-error-${field}`} className="text-sm text-red-700">{fieldErrors[field]}</p>
+    ) : null;
+  }
+
+  function renderSelect(field: keyof ContactFormState, label: string, options: readonly (readonly [string, string, ...unknown[]])[]) {
+    return (
+      <div className="grid gap-2">
+        <Label htmlFor={`contact-${field}`}>{label}</Label>
+        <select
+          id={`contact-${field}`}
+          className="h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-sm"
+          value={form[field]}
+          onChange={(event) => updateField(field, event.target.value)}
+          {...fieldErrorAttributes(field)}
+        >
+          <option value="">À préciser</option>
+          {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+        </select>
+        {renderFieldError(field)}
+      </div>
+    );
+  }
+
+  function renderMinimum(field: "minSurface" | "minRooms", label: string, min: string, step: string) {
+    return (
+      <div className="grid gap-2">
+        <Label htmlFor={`contact-${field}`}>{label}</Label>
+        <Input
+          id={`contact-${field}`}
+          type="number"
+          min={min}
+          step={step}
+          value={form[field]}
+          onChange={(event) => updateField(field, event.target.value)}
+          className="h-11 rounded-xl"
+          {...fieldErrorAttributes(field)}
+        />
+        {renderFieldError(field)}
+      </div>
+    );
   }
 
   async function submitContact(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFeedback(null);
-
-    if (!form.lastName.trim() || !form.phone.trim() || !form.message.trim()) {
-      setFeedback({
-        type: "error",
-        message: "Nom, téléphone et description du projet sont nécessaires pour créer un contact.",
-      });
-      return;
-    }
+    if (submissionPending.current) return;
+    setError("");
+    setFieldErrors({});
 
     if (!connected) {
-      createLocalLead();
-      setForm(emptyContactForm);
-      setFeedback({ type: "success", message: "Contact créé dans cette session locale." });
+      setError("Connexion à Supabase nécessaire pour créer un contact.");
       return;
     }
 
+    submissionPending.current = true;
     setSubmitting(true);
     const response = await fetch("/api/admin/leads", {
       method: "POST",
@@ -2127,22 +2159,21 @@ function CreateContactCard({
       ? ((await response.json().catch(() => null)) as {
           message?: string;
           contact?: ContactLead;
+          fieldErrors?: Partial<Record<keyof ContactFormState, string>>;
         } | null)
       : null;
+    submissionPending.current = false;
     setSubmitting(false);
 
     if (!response?.ok || !payload?.contact) {
-      setFeedback({
-        type: "error",
-        message: payload?.message ?? "Le contact n'a pas pu être créé.",
-      });
+      setFieldErrors(payload?.fieldErrors ?? {});
+      setError(payload?.message ?? "Le contact n'a pas pu être créé.");
       return;
     }
 
-    setLeads((current) => [normalizeContacts([payload.contact!])[0], ...current]);
-    setForm(emptyContactForm);
-    setFeedback({ type: "success", message: payload.message ?? "Contact créé." });
-    onOpenChange(false);
+    const [contact] = normalizeContacts([payload.contact]);
+    setLeads((current) => [contact, ...current.filter((lead) => lead.id !== contact.id)]);
+    onClose();
     onCreated(payload.contact.id);
   }
 
@@ -2151,31 +2182,26 @@ function CreateContactCard({
       id="crm-create-contact"
       span="full"
       title="Nouveau contact"
-      description="Ajoutez les coordonnées et le projet immobilier du contact."
+      description="Les champs marqués d’un astérisque sont obligatoires."
       action={
         <Button
           type="button"
           variant="outline"
           className="h-11 rounded-xl border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)]"
-          onClick={() => onOpenChange(false)}
+          disabled={submitting}
+          onClick={onClose}
         >
           <X className="size-4" /> Annuler
         </Button>
       }
     >
-      {feedback ? (
-        <p
-          className={
-            feedback.type === "success"
-              ? "rounded-md bg-emerald-50 p-3 text-sm font-medium text-emerald-800"
-              : "rounded-md bg-red-50 p-3 text-sm font-medium text-red-700"
-          }
-        >
-          {feedback.message}
-        </p>
-      ) : null}
-      {open ? (
-        <form id="crm-create-contact-form" onSubmit={(event) => void submitContact(event)} className="grid gap-6">
+      <form id="crm-create-contact-form" onSubmit={submitContact} aria-busy={submitting}>
+        {error ? (
+          <p role="alert" className="mb-4 rounded-md bg-red-50 p-3 text-sm font-medium text-red-700">
+            {error}
+          </p>
+        ) : null}
+        <fieldset disabled={submitting} className="grid min-w-0 gap-6">
           <section className="grid gap-5 rounded-2xl border border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)] p-4 sm:p-6">
             <div><h3 className="text-lg font-semibold text-[var(--crm-riviera-text-primary)]">Coordonnées</h3><p className="mt-1 text-sm text-[var(--crm-riviera-text-secondary)]">Informations nécessaires pour joindre le contact.</p></div>
             <div className="grid gap-5 sm:grid-cols-2">
@@ -2185,124 +2211,167 @@ function CreateContactCard({
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="contact-last-name">Nom *</Label>
-                <Input id="contact-last-name" value={form.lastName} onChange={(event) => updateField("lastName", event.target.value)} placeholder="Martin" required className="h-11 rounded-xl" />
+                <Input id="contact-last-name" value={form.lastName} onChange={(event) => updateField("lastName", event.target.value)} placeholder="Martin" required className="h-11 rounded-xl" {...fieldErrorAttributes("lastName")} />
+                {renderFieldError("lastName")}
               </div>
-            <div className="grid gap-2">
-              <Label htmlFor="contact-email">Email</Label>
-              <Input
-                id="contact-email"
-                type="email"
-                value={form.email}
-                onChange={(event) => updateField("email", event.target.value)}
-                placeholder="prospect@email.fr"
-                className="h-11 rounded-xl"
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="contact-phone">Téléphone</Label>
-              <Input
-                id="contact-phone"
-                value={form.phone}
-                onChange={(event) => updateField("phone", event.target.value)}
-                placeholder="06 00 00 00 00"
-                className="h-11 rounded-xl"
-              />
-            </div>
+              <div className="grid gap-2">
+                <Label htmlFor="contact-email">Email</Label>
+                <Input
+                  id="contact-email"
+                  type="email"
+                  value={form.email}
+                  onChange={(event) => updateField("email", event.target.value)}
+                  placeholder="prospect@email.fr"
+                  className="h-11 rounded-xl"
+                  {...fieldErrorAttributes("email")}
+                />
+                {renderFieldError("email")}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="contact-phone">Téléphone *</Label>
+                <Input
+                  id="contact-phone"
+                  type="tel"
+                  required
+                  maxLength={40}
+                  value={form.phone}
+                  onChange={(event) => updateField("phone", event.target.value)}
+                  placeholder="06 00 00 00 00"
+                  className="h-11 rounded-xl"
+                  {...fieldErrorAttributes("phone")}
+                />
+                {renderFieldError("phone")}
+              </div>
+              {contactDetailFields.map(([field, label]) => (
+                <div key={field} className={cn("grid gap-2", field === "address" && "sm:col-span-2")}>
+                  <Label htmlFor={`contact-${field}`}>{label}</Label>
+                  <Input
+                    id={`contact-${field}`}
+                    maxLength={250}
+                    value={form[field]}
+                    onChange={(event) => updateField(field, event.target.value)}
+                    className="h-11 rounded-xl"
+                    {...fieldErrorAttributes(field)}
+                  />
+                  {renderFieldError(field)}
+                </div>
+              ))}
             </div>
           </section>
           <section className="grid gap-5 rounded-2xl border border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)] p-4 sm:p-6">
             <div><h3 className="text-lg font-semibold text-[var(--crm-riviera-text-primary)]">Projet immobilier</h3><p className="mt-1 text-sm text-[var(--crm-riviera-text-secondary)]">Demande initiale, secteur et informations utiles.</p></div>
             <div className="grid gap-5 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label>Type de demande</Label>
-              <Select
-                value={form.requestType}
-                onValueChange={(value) =>
-                  updateField("requestType", value as ContactFormState["requestType"])
-                }
-              >
-                <SelectTrigger className="h-11 w-full rounded-xl">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {contactRequestTypes.map((requestType) => (
-                    <SelectItem key={requestType} value={requestType}>
-                      {requestType}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="grid gap-2">
+                <Label htmlFor="contact-request-type">Type de demande</Label>
+                <Select
+                  value={form.requestType}
+                  disabled={submitting}
+                  onValueChange={(value) => value && updateField("requestType", value)}
+                >
+                  <SelectTrigger id="contact-request-type" className="h-11 w-full rounded-xl" {...fieldErrorAttributes("requestType")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {contactRequestTypes.map((requestType) => (
+                      <SelectItem key={requestType} value={requestType}>
+                        {requestType}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {renderFieldError("requestType")}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="contact-city">{searching ? "Commune recherchée" : "Commune du projet"}</Label>
+                <Input
+                  id="contact-city"
+                  value={form.city}
+                  onChange={(event) => updateField("city", event.target.value)}
+                  placeholder="Solliès-Pont, Toulon, Hyères..."
+                  className="h-11 rounded-xl"
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="contact-budget">{searching ? "Budget maximal (€)" : "Budget estimé (€)"}</Label>
+                <Input
+                  id="contact-budget"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.estimatedBudget}
+                  onChange={(event) => updateField("estimatedBudget", event.target.value)}
+                  placeholder="450000"
+                  className="h-11 rounded-xl"
+                  {...fieldErrorAttributes("estimatedBudget")}
+                />
+                {renderFieldError("estimatedBudget")}
+              </div>
+              {searching && (form.requestType === "Terrain"
+                ? <div className="grid content-start gap-2"><span className="text-sm font-medium">Type de bien recherché</span><p className="py-2 text-sm">Terrain</p></div>
+                : renderSelect("propertyType", "Type de bien recherché", Object.entries(propertyTypeLabels)))}
+              {searching && renderMinimum("minSurface", land ? "Surface minimale du terrain (m²)" : "Surface minimale (m²)", "0.01", "0.01")}
+              {searching && (land ? (
+                <>
+                  {renderSelect("constructibility", "Terrain constructible", landPreferences)}
+                  {renderSelect("servicing", "Terrain viabilisé", landPreferences)}
+                </>
+              ) : renderMinimum("minRooms", "Nombre minimal de pièces", "1", "1"))}
+              <div className="grid gap-2">
+                <Label>Source</Label>
+                <Select disabled={submitting} value={form.source} onValueChange={(value) => value && updateField("source", value)}>
+                  <SelectTrigger className="h-11 w-full rounded-xl" aria-label="Source du contact"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="AGENCY">Agence</SelectItem>
+                    <SelectItem value="WEBSITE">Site web</SelectItem>
+                    <SelectItem value="REFERRAL">Recommandation</SelectItem>
+                    <SelectItem value="PORTAL">Portail immobilier</SelectItem>
+                    <SelectItem value="SOCIAL">Réseaux sociaux</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-2 sm:col-span-2">
+                <Label>Vendeur responsable</Label>
+                <Select disabled={submitting} value={form.assignedTo} onValueChange={(value) => value && updateField("assignedTo", value)}>
+                  <SelectTrigger className="h-11 w-full rounded-xl" aria-label="Vendeur responsable" {...fieldErrorAttributes("assignedTo")}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="UNASSIGNED">Non attribué</SelectItem>
+                    {team.filter((member) => member.isActive).map((member) => (
+                      <SelectItem key={member.id} value={member.id}>{member.fullName ?? member.email}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {renderFieldError("assignedTo")}
+              </div>
+              {renderSelect("priority", "Priorité", [["low", "Basse"], ["normal", "Normale"], ["high", "Haute"], ["urgent", "Urgente"]])}
+              {renderSelect("projectStage", "Stade du projet", projectStages)}
+              {renderSelect("projectTimeline", "Délai du projet", projectTimelines)}
+              <div className="grid content-start gap-2">
+                <p className="text-sm font-medium">Score d’intérêt estimé</p>
+                <output className="text-sm">
+                  {interestScore} / 100
+                </output>
+                <p className="text-sm text-[var(--crm-riviera-text-secondary)]">Les critères non renseignés comptent pour 0 point.</p>
+              </div>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="contact-city">Ville concernée</Label>
-              <Input
-                id="contact-city"
-                value={form.city}
-                onChange={(event) => updateField("city", event.target.value)}
-                placeholder="Solliès-Pont, Toulon, Hyères..."
-                className="h-11 rounded-xl"
+              <Label htmlFor="contact-message">Description du projet</Label>
+              <Textarea
+                id="contact-message"
+                value={form.message}
+                onChange={(event) => updateField("message", event.target.value)}
+                placeholder="Besoin exprimé, budget, délai, informations utiles..."
+                className="min-h-32 rounded-xl"
+                {...fieldErrorAttributes("message")}
               />
+              {renderFieldError("message")}
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="contact-budget">Budget estimé</Label>
-              <Input
-                id="contact-budget"
-                type="number"
-                min="0"
-                step="1000"
-                value={form.estimatedBudget}
-                onChange={(event) => updateField("estimatedBudget", event.target.value)}
-                placeholder="450000"
-                className="h-11 rounded-xl"
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label>Source</Label>
-              <Select value={form.source} onValueChange={(value) => value && updateField("source", value)}>
-                <SelectTrigger className="h-11 w-full rounded-xl" aria-label="Source du contact"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="AGENCY">Agence</SelectItem>
-                  <SelectItem value="WEBSITE">Site web</SelectItem>
-                  <SelectItem value="REFERRAL">Recommandation</SelectItem>
-                  <SelectItem value="PORTAL">Portail immobilier</SelectItem>
-                  <SelectItem value="SOCIAL">Réseaux sociaux</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-2 sm:col-span-2">
-              <Label>Vendeur responsable</Label>
-              <Select value={form.assignedTo} onValueChange={(value) => value && updateField("assignedTo", value)}>
-                <SelectTrigger className="h-11 w-full rounded-xl" aria-label="Vendeur responsable"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="UNASSIGNED">Non attribué</SelectItem>
-                  {team.filter((member) => member.isActive).map((member) => (
-                    <SelectItem key={member.id} value={member.id}>{member.fullName ?? member.email}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="contact-message">Description du projet</Label>
-            <Textarea
-              id="contact-message"
-              value={form.message}
-              onChange={(event) => updateField("message", event.target.value)}
-              placeholder="Besoin exprimé, budget, délai, informations utiles..."
-              className="min-h-32 rounded-xl"
-            />
-          </div>
           </section>
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <Button type="button" variant="outline" className="h-11 rounded-xl border-[var(--crm-riviera-border-default)]" onClick={() => onOpenChange(false)}>Annuler</Button>
+            <Button type="button" variant="outline" className="h-11 rounded-xl border-[var(--crm-riviera-border-default)]" onClick={onClose}>Annuler</Button>
             <Button type="submit" disabled={submitting} className="h-11 rounded-xl bg-[var(--crm-riviera-bg-action)] px-5 text-white hover:bg-[var(--crm-riviera-bg-header)]"><ContactRound className="size-4" />{submitting ? "Enregistrement…" : "Enregistrer le contact"}</Button>
           </div>
-        </form>
-      ) : (
-        <div className="rounded-xl border border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-accent)] p-4 text-sm leading-6 text-[var(--crm-riviera-text-secondary)]">
-          Le formulaire est replié pour garder la vue Contacts lisible. Cliquez sur Créer pour ajouter un contact manuellement.
-        </div>
-      )}
+        </fieldset>
+      </form>
     </BentoCard>
   );
 }
@@ -5342,8 +5411,7 @@ export function AdminDashboard({ contacts, estimations, activities: initialActiv
                         setLeads={setContactLeads}
                         onCreated={setSelectedContactId}
                         connected={connected}
-                        open={contactCreateOpen}
-                        onOpenChange={setContactCreateOpen}
+                        onClose={() => setContactCreateOpen(false)}
                         team={teamMembers}
                       />
                     </BentoGrid>

@@ -196,6 +196,7 @@ export type ContactLead = {
   profession?: string | null;
   current_residence?: string | null;
   interest_score?: number | null;
+  interest_score_basis?: import("./supabase").Json | null;
   estimated_budget?: number | null;
   priority?: LeadPriority;
   contact_source?: string;
@@ -233,6 +234,7 @@ export type AdminCrmLead = {
   profession: string;
   currentResidence: string;
   interestScore: number | null;
+  interestScoreEstimated?: boolean;
   estimatedBudget: number | null;
   priority: LeadPriority;
   contactSource: string;

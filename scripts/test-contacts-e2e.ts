@@ -744,12 +744,27 @@ async function main() {
     await page.getByRole("button", { name: "Nouveau contact", exact: true }).click();
     await page.locator("#contact-first-name").fill(run);
     await page.locator("#contact-last-name").fill("UI");
+    await page.locator("#contact-phone").fill("123");
+    await page.locator("#contact-budget").fill("450500.25");
+    await page.locator("#contact-projectStage").selectOption("ready");
+    assert.equal(await page.locator("#crm-create-contact-form output").textContent(), "40 / 100");
+    await page.getByRole("button", { name: "Enregistrer le contact", exact: true }).click();
+    await page.getByText("Renseignez un numéro de téléphone valide.", { exact: true }).waitFor();
+    assert.equal(await page.locator("#contact-phone").getAttribute("aria-invalid"), "true");
+    assert.equal(await page.locator("#contact-budget").inputValue(), "450500.25");
     await page.locator("#contact-phone").fill("0600000012");
-    await page.locator("#contact-message").fill("Création depuis le formulaire réel de recette");
     await page.getByRole("button", { name: "Enregistrer le contact", exact: true }).click();
     await page.getByRole("heading", { name: `${run} UI`, exact: true }).waitFor();
-    const uiContact = await db.from("contacts").select("id").eq("name", `${run} UI`).single(); assert.ifError(uiContact.error); contacts.push(uiContact.data!.id);
-    pass("Création par formulaire et modification du projet depuis l’interface");
+    const uiContact = await db.from("contacts").select("id,estimated_budget,interest_score,message").eq("name", `${run} UI`).single();
+    assert.ifError(uiContact.error);
+    contacts.push(uiContact.data!.id);
+    assert.equal(uiContact.data?.estimated_budget, 450500.25);
+    assert.equal(uiContact.data?.interest_score, 40);
+    assert.equal(uiContact.data?.message, "");
+    await page.goto(`${base}/admin?tab=contacts&contact=${uiContact.data!.id}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: `${run} UI`, exact: true }).waitFor();
+    await page.getByText("40%", { exact: true }).waitFor();
+    pass("Création avec critères partiels et score conservé après rechargement");
     const normalized = await db
       .from("contacts")
       .select("normalized_email,normalized_phone")

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { validateContactCreationDetails } from "@/lib/contact-creation";
 import { checkContactAccess } from "@/lib/contact-access";
 import { requireAdminSession, writeAdminAuditLog } from "@/lib/admin-auth";
 import {
@@ -84,13 +85,16 @@ function validateManualContactPayload(payload: unknown) {
   if (!requestTypes.includes(requestType as (typeof requestTypes)[number])) {
     fieldErrors.requestType = "Le type de demande est obligatoire.";
   }
-  if (!hasRequiredValue(message)) fieldErrors.message = "Le message est obligatoire.";
   const estimatedBudget = estimatedBudgetValue ? Number(estimatedBudgetValue) : null;
   if (estimatedBudget != null && (!Number.isFinite(estimatedBudget) || estimatedBudget < 0)) {
     fieldErrors.estimatedBudget = "Le budget estimé doit être positif.";
   }
 
-  return { data: { fullName, email, phone, requestType, city, estimatedBudget, source, assignedTo, message }, fieldErrors };
+  const details = validateContactCreationDetails(payload, requestType, city, estimatedBudget, fieldErrors);
+  const priority = getStringField(payload, "priority") || "normal";
+  if (!["low", "normal", "high", "urgent"].includes(priority)) fieldErrors.priority = "Choisissez une priorité valide.";
+
+  return { data: { fullName, email, phone, requestType, city, estimatedBudget, source, assignedTo, message, priority, ...details }, fieldErrors };
 }
 
 export async function POST(request: NextRequest) {
@@ -122,10 +126,9 @@ export async function POST(request: NextRequest) {
   }
 
   const { data: contact, error } = await supabase
-    .from("contacts")
-    .insert({
+    .rpc("create_manual_contact_with_search", { p_search: data.search, p_contact: {
       name: data.fullName,
-      email: data.email || `manual-${Date.now()}@legacy.immo-dreams83.local`,
+      email: data.email || `manual-${crypto.randomUUID()}@legacy.immo-dreams83.local`,
       phone: data.phone || null,
       request_type: data.requestType,
       city: data.city || null,
@@ -135,12 +138,20 @@ export async function POST(request: NextRequest) {
       message: data.message,
       status: "NEW",
       archived: false,
-      contact_role: deriveContactRole(data.requestType),
+      contact_role: data.requestType === "Terrain" ? "BUYER" : deriveContactRole(data.requestType),
       qualification_status: hasUsableContactMethod(data.email, data.phone) ? "TO_REVIEW" : "NO_CONTACT",
       qualification_source: "AUTO",
       active_prospect: hasUsableContactMethod(data.email, data.phone),
-    })
-    .select("*")
+      address: data.contactDetails.address,
+      postal_code: data.contactDetails.postalCode,
+      contact_preference: data.contactDetails.contactPreference,
+      personal_situation: data.contactDetails.personalSituation,
+      profession: data.contactDetails.profession,
+      current_residence: data.contactDetails.currentResidence,
+      priority: data.priority,
+      interest_score: data.interestScore,
+      interest_score_basis: data.interestBasis,
+    } })
     .single();
 
   if (error) {
@@ -315,7 +326,10 @@ export async function PATCH(request: NextRequest) {
     if (typeof payload.personalSituation === "string") contactUpdates.personal_situation = payload.personalSituation.trim() || null;
     if (typeof payload.profession === "string") contactUpdates.profession = payload.profession.trim() || null;
     if (typeof payload.currentResidence === "string") contactUpdates.current_residence = payload.currentResidence.trim() || null;
-    if ("interestScore" in payload) contactUpdates.interest_score = payload.interestScore ?? null;
+    if ("interestScore" in payload) {
+      contactUpdates.interest_score = payload.interestScore ?? null;
+      contactUpdates.interest_score_basis = null;
+    }
     if ("estimatedBudget" in payload) contactUpdates.estimated_budget = payload.estimatedBudget ?? null;
     if (payload.priority) contactUpdates.priority = payload.priority;
     if (typeof payload.name === "string") contactUpdates.name = payload.name.trim();

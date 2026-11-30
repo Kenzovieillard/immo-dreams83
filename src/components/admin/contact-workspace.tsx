@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, Plus } from "lucide-react";
+import { propertyTypeLabels, type PropertyType } from "@/data/properties";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,7 +28,7 @@ const money = (value: number) =>
   new Intl.NumberFormat("fr-FR", {
     style: "currency",
     currency: "EUR",
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(value);
 
 export function useContactWorkspace(id: string, enabled: boolean) {
@@ -102,6 +103,29 @@ export function ContactProjects({
     <RivieraPanel className="grid gap-4 p-5 sm:p-6">
       <h3 className="text-lg font-semibold">Détails de la recherche</h3>
       <ContactWorkspaceStatus state={state} />
+      {state.data?.searches?.map((search) => {
+        const land = search.property_types.includes("land");
+        const fields = [
+          ["Budget maximal", search.max_budget == null ? null : money(search.max_budget)],
+          ["Type de bien", search.property_types.map((type) => Object.hasOwn(propertyTypeLabels, type) ? propertyTypeLabels[type as PropertyType] : type).join(", ")],
+          ["Commune recherchée", search.cities.join(", ")],
+          [land ? "Surface minimale du terrain" : "Surface minimale", search.min_surface == null ? null : `${search.min_surface} m²`],
+          ...(land ? [
+            ["Terrain constructible", search.land_buildable == null ? null : search.land_buildable ? "Oui" : "Non"],
+            ["Terrain viabilisé", search.land_serviced == null ? null : search.land_serviced ? "Oui" : "Non"],
+          ] : [["Nombre minimal de pièces", search.min_rooms]]),
+        ] as const;
+        return (
+          <dl key={search.id} className="grid gap-3 rounded-xl border p-4 text-sm sm:grid-cols-2">
+            {fields.map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-[var(--crm-riviera-text-secondary)]">{label}</dt>
+                <dd className="mt-1 font-semibold">{value == null || value === "" ? "À préciser" : value}</dd>
+              </div>
+            ))}
+          </dl>
+        );
+      })}
       {state.data?.projects.map((project) => (
         <article key={project.id} className="grid gap-3 rounded-xl border p-4">
           <div className="flex flex-wrap justify-between gap-3">

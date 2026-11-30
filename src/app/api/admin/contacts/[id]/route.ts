@@ -73,11 +73,11 @@ export async function GET(
       if (result.error) throw result.error;
     let searchQuery = client
       .from("buyer_searches")
-      .select("id")
+      .select("id,property_types,cities,max_budget,min_surface,min_rooms,land_buildable,land_serviced")
       .eq("contact_id", id);
     if (auth.session.profile.role === "AGENT")
       searchQuery = searchQuery.eq("assigned_to", auth.session.user.id);
-    const searches = await searchQuery.limit(200);
+    const searches = await searchQuery.order("created_at", { ascending: false }).limit(200);
     if (searches.error) throw searches.error;
     const matches = searches.data?.length
       ? await client
@@ -176,6 +176,7 @@ export async function GET(
       }
     }
     const data: ContactWorkspace = {
+      searches: searches.data ?? [],
       tasks: tasks.data ?? [],
       activities: activities.data ?? [],
       visits: visits.data ?? [],

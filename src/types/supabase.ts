@@ -271,6 +271,8 @@ export type Database = {
           contact_id: string | null
           created_at: string
           id: string
+          land_buildable: boolean | null
+          land_serviced: boolean | null
           max_budget: number | null
           min_rooms: number | null
           min_surface: number | null
@@ -284,6 +286,8 @@ export type Database = {
           contact_id?: string | null
           created_at?: string
           id?: string
+          land_buildable?: boolean | null
+          land_serviced?: boolean | null
           max_budget?: number | null
           min_rooms?: number | null
           min_surface?: number | null
@@ -297,6 +301,8 @@ export type Database = {
           contact_id?: string | null
           created_at?: string
           id?: string
+          land_buildable?: boolean | null
+          land_serviced?: boolean | null
           max_budget?: number | null
           min_rooms?: number | null
           min_surface?: number | null
@@ -432,6 +438,7 @@ export type Database = {
           email: string
           estimated_budget: number | null
           id: string
+          interest_score_basis: Json | null
           interest_score: number | null
           last_contacted_at: string | null
           message: string
@@ -469,6 +476,7 @@ export type Database = {
           email: string
           estimated_budget?: number | null
           id?: string
+          interest_score_basis?: Json | null
           interest_score?: number | null
           last_contacted_at?: string | null
           message: string
@@ -506,6 +514,7 @@ export type Database = {
           email?: string
           estimated_budget?: number | null
           id?: string
+          interest_score_basis?: Json | null
           interest_score?: number | null
           last_contacted_at?: string | null
           message?: string
@@ -3000,6 +3009,10 @@ export type Database = {
       }
     }
     Functions: {
+      create_manual_contact_with_search: {
+        Args: { p_contact: Json; p_search: Json };
+        Returns: Database["public"]["Tables"]["contacts"]["Row"][];
+      };
       save_crm_agency: { Args: { p_actor: string; p_information: Json; p_expected: string | null }; Returns: string }
       update_crm_team_member: {
         Args: { p_actor: string; p_member: string; p_name: string; p_role: Database["public"]["Enums"]["admin_role"]; p_active: boolean; p_expected: string }

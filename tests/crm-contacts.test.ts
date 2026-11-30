@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { validateContactCreationDetails } from "../src/lib/contact-creation";
 import {
   contactActionSchema,
   contactNeedsFollowUp,
@@ -11,6 +12,73 @@ import {
 import type { AdminCrmLead, PipelineTask } from "../src/types/crm";
 
 const id = "3f660da3-bc56-49c9-b727-458612de11c2";
+
+test("un projet vide ou partiel reçoit un score sans bloquer la création", () => {
+  const errors = {};
+  assert.equal(validateContactCreationDetails({}, "Achat", "", null, errors).interestScore, 0);
+  assert.equal(validateContactCreationDetails({ projectStage: "ready" }, "Achat", "", null, errors).interestScore, 25);
+  const partial = validateContactCreationDetails({ minRooms: "4" }, "Achat", "Hyères", 450500.25, errors);
+  assert.equal(partial.interestScore, 32);
+  assert.equal(partial.interestBasis.points.stage, 0);
+  assert.equal(partial.interestBasis.points.rooms, 7);
+  assert.deepEqual(errors, {});
+});
+
+test("le barème atteint 100 pour un achat, un terrain ou une vente", () => {
+  const mature = { projectStage: "ready", projectTimeline: "soon", message: "Projet défini avec le client." };
+  const purchase = validateContactCreationDetails({
+    ...mature, propertyType: "house", minSurface: "95", minRooms: "4",
+  }, "Achat", "Hyères", 450500.25, {});
+  const land = validateContactCreationDetails({
+    ...mature, minSurface: "650", minRooms: "4", constructibility: "required", servicing: "excluded",
+  }, "Terrain", "Hyères", 220500.25, {});
+  const sale = validateContactCreationDetails(mature, "Vente", "Toulon", 500000, {});
+  assert.equal(purchase.interestScore, 100);
+  assert.equal(land.interestScore, 100);
+  assert.equal(land.interestBasis.points.servicing, 5);
+  assert.equal(land.interestBasis.points.rooms, 0);
+  assert.equal(sale.interestScore, 100);
+});
+
+test("un terrain conserve ses critères et ignore les pièces, une vente conserve l’adresse", () => {
+  const errors = {};
+  const terrain = validateContactCreationDetails({
+    minRooms: "3",
+    minSurface: "650",
+    constructibility: "required",
+    servicing: "excluded",
+  }, "Terrain", "Hyères", 220500.25, errors);
+  assert.deepEqual(errors, {});
+  assert.deepEqual(terrain.search, {
+    property_types: ["land"],
+    cities: ["Hyères"],
+    max_budget: 220500.25,
+    min_surface: 650,
+    min_rooms: null,
+    land_buildable: true,
+    land_serviced: false,
+  });
+  const seller = validateContactCreationDetails({
+    address: "12 rue du Littoral, Toulon", postalCode: "83000", propertyType: "house",
+  }, "Vente", "Hyères", null, errors);
+  assert.equal(seller.search, null);
+  assert.equal(seller.contactDetails.address, "12 rue du Littoral, Toulon");
+  assert.equal(seller.contactDetails.postalCode, "83000");
+});
+
+test("une recherche d’achat valide le type, la surface et le nombre entier de pièces", () => {
+  const errors = {};
+  validateContactCreationDetails({
+    propertyType: "inconnu", minRooms: "3.5", minSurface: "-1",
+  }, "Achat", "", null, errors);
+  assert.deepEqual(Object.keys(errors).sort(), ["minRooms", "minSurface", "propertyType"]);
+  const buyer = validateContactCreationDetails({
+    propertyType: "house", minRooms: "4", minSurface: "95.5",
+  }, "Achat", "Hyères", 450500.25, {});
+  assert.equal(buyer.search?.min_rooms, 4);
+  assert.equal(buyer.search?.min_surface, 95.5);
+  assert.equal(buyer.search?.land_buildable, null);
+});
 const contact = (updates: Partial<AdminCrmLead> = {}) =>
   ({
     id,
