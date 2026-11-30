@@ -42,8 +42,11 @@ import {
   contactQualificationStatusLabels,
   contactRoleLabels,
   contactRoles,
+  contactSourceFromLabel,
+  contactSourceLabel,
   leadStatusLabels,
   leadStatuses,
+  projectTypeLabel,
 } from "@/lib/crm";
 import { cn } from "@/lib/utils";
 import type {
@@ -476,7 +479,15 @@ export function CrmRivieraContacts({
           {advancedFiltersOpen ? (
             <div className="grid gap-3 border-b border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-canvas)] p-3 sm:grid-cols-3">
               <Select value={sectorFilter} onValueChange={(value) => { if (value) setSectorFilter(value); setPage(1); }}><SelectTrigger className="h-10 rounded-lg" aria-label="Filtrer par secteur"><SelectValue>{sectorFilter === "ALL" ? "Tous les secteurs" : sectorFilter}</SelectValue></SelectTrigger><SelectContent><SelectItem value="ALL">Tous les secteurs</SelectItem>{sectors.map((sector) => <SelectItem key={sector} value={sector}>{sector}</SelectItem>)}</SelectContent></Select>
-              <Select value={sourceFilter} onValueChange={(value) => { if (value) setSourceFilter(value); setPage(1); }}><SelectTrigger className="h-10 rounded-lg" aria-label="Filtrer par source"><SelectValue>{sourceFilter === "ALL" ? "Toutes les sources" : sourceFilter}</SelectValue></SelectTrigger><SelectContent><SelectItem value="ALL">Toutes les sources</SelectItem>{sources.map((source) => <SelectItem key={source} value={source}>{source}</SelectItem>)}</SelectContent></Select>
+              <Select value={sourceFilter} onValueChange={(value) => { if (value) setSourceFilter(value); setPage(1); }}>
+                <SelectTrigger className="h-10 rounded-lg" aria-label="Filtrer par source">
+                  <SelectValue>{sourceFilter === "ALL" ? "Toutes les sources" : contactSourceLabel(sourceFilter)}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">Toutes les sources</SelectItem>
+                  {sources.map((source) => <SelectItem key={source} value={source}>{contactSourceLabel(source)}</SelectItem>)}
+                </SelectContent>
+              </Select>
               <Select value={budgetFilter} onValueChange={(value) => { setBudgetFilter(value as BudgetFilter); setPage(1); }}><SelectTrigger className="h-10 rounded-lg" aria-label="Filtrer par budget"><SelectValue>{({ ALL: "Tous les budgets", UNDER_300K: "Moins de 300 000 €", "300K_700K": "300 000 à 700 000 €", OVER_700K: "Plus de 700 000 €", UNKNOWN: "Budget à préciser" })[budgetFilter]}</SelectValue></SelectTrigger><SelectContent><SelectItem value="ALL">Tous les budgets</SelectItem><SelectItem value="UNDER_300K">Moins de 300 000 €</SelectItem><SelectItem value="300K_700K">300 000 à 700 000 €</SelectItem><SelectItem value="OVER_700K">Plus de 700 000 €</SelectItem><SelectItem value="UNKNOWN">Budget à préciser</SelectItem></SelectContent></Select>
             </div>
           ) : null}
@@ -578,7 +589,7 @@ function ContactTableRow({ lead, checked, onToggle, onOpen, team, pipelineLeads,
       <td className="px-3 py-3"><input type="checkbox" aria-label={`Sélectionner ${lead.name}`} checked={checked} onChange={onToggle} /></td>
       <td className="px-3 py-3"><div className="flex items-center gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--crm-riviera-bg-accent)] text-xs font-bold text-[var(--crm-riviera-text-action)]">{contactInitials(lead.name)}</span><div className="min-w-0"><button type="button" onClick={() => onOpen(lead.id)} className="max-w-[170px] truncate text-left font-semibold hover:underline">{lead.name}</button><p className="mt-0.5 max-w-[170px] truncate text-[11px] text-[var(--crm-riviera-text-secondary)]">{hasRealEmail(lead.email) ? lead.email : lead.phone}</p></div></div></td>
       <td className="px-3 py-3 font-medium">{presentation.role}</td>
-      <td className="px-3 py-3 font-semibold">{lead.category || "À préciser"}</td>
+      <td className="px-3 py-3 font-semibold">{projectTypeLabel(lead.category) || "À préciser"}</td>
       <td className="px-3 py-3">{budget != null ? formatContactPrice(budget) : "À préciser"}</td>
       <td className="px-3 py-3">{lead.city || "À préciser"}</td>
       <td className="px-3 py-3"><RivieraStatusBadge tone={lead.archived ? "neutral" : qualificationTone(presentation.status)}>{presentation.badge}</RivieraStatusBadge></td>
@@ -597,7 +608,7 @@ function ContactCard({ lead, onOpen, checked, onToggle, owner }: { lead: AdminCr
       <div className="flex items-center justify-between gap-3"><RivieraStatusBadge tone={lead.archived ? "neutral" : qualificationTone(presentation.status)}>{presentation.badge}</RivieraStatusBadge><span className="text-[11px] text-[var(--crm-riviera-text-secondary)]">{formatReceivedAt(lead.createdAt)}</span></div>
       <div className="flex min-w-0 items-center gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--crm-riviera-bg-accent)] text-xs font-bold text-[var(--crm-riviera-text-action)]">{contactInitials(lead.name)}</span><div className="min-w-0"><h3 className="truncate text-sm font-semibold text-[var(--crm-riviera-text-primary)]">{lead.name}</h3><p className="mt-0.5 truncate text-[11px] text-[var(--crm-riviera-text-secondary)]">{hasRealEmail(lead.email) ? lead.email : "Email à compléter"}</p></div></div>
       <div className="h-px bg-[var(--crm-riviera-border-default)]" />
-      <div className="min-w-0"><p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[var(--crm-riviera-text-primary)]"><BriefcaseBusiness className="size-3.5 shrink-0 text-[var(--crm-riviera-text-action)]" />{lead.category || "Projet à préciser"}</p><div className="mt-2 flex items-center justify-between gap-3 text-xs text-[var(--crm-riviera-text-secondary)]"><span className="truncate">{lead.city || "Secteur à préciser"}</span><span className="shrink-0 font-medium">{presentation.role}</span></div></div>
+      <div className="min-w-0"><p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[var(--crm-riviera-text-primary)]"><BriefcaseBusiness className="size-3.5 shrink-0 text-[var(--crm-riviera-text-action)]" />{projectTypeLabel(lead.category) || "Projet à préciser"}</p><div className="mt-2 flex items-center justify-between gap-3 text-xs text-[var(--crm-riviera-text-secondary)]"><span className="truncate">{lead.city || "Secteur à préciser"}</span><span className="shrink-0 font-medium">{presentation.role}</span></div></div>
       <div className="h-px bg-[var(--crm-riviera-border-default)]" />
       <p className="text-sm font-semibold">{lead.estimatedBudget == null ? "Budget à préciser" : formatContactPrice(lead.estimatedBudget)}</p><p className="text-xs text-[var(--crm-riviera-text-secondary)]">Responsable : {owner?.fullName ?? owner?.email ?? "Non attribué"}</p>
       <div className="flex items-center justify-between gap-2"><div className="flex items-center gap-1 text-[var(--crm-riviera-text-secondary)]">{hasRealPhone(lead.phone) ? <a href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`} aria-label={`Appeler ${lead.name}`} className="grid size-9 place-items-center rounded-lg hover:bg-[var(--crm-riviera-bg-accent)]"><Phone className="size-4" /></a> : null}{hasRealEmail(lead.email) ? <a href={`mailto:${lead.email}`} aria-label={`Écrire à ${lead.name}`} className="grid size-9 place-items-center rounded-lg hover:bg-[var(--crm-riviera-bg-accent)]"><Mail className="size-4" /></a> : null}</div><button type="button" onClick={() => onOpen(lead.id)} className="min-h-9 rounded-lg bg-[var(--crm-riviera-bg-accent)] px-3 text-xs font-semibold text-[var(--crm-riviera-text-action)]">Gérer</button></div>
@@ -663,6 +674,7 @@ function QualificationPanel({
   const [actionFeedback, setActionFeedback] = useState("");
   const [actionPending, setActionPending] = useState(false);
   const role = lead.contactRole ?? "UNKNOWN";
+  const contactAddress = [lead.address, [lead.postalCode, lead.addressCity].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const qualificationStatus = lead.qualificationStatus ?? "TO_REVIEW";
   const qualificationDisablesProspect = ["DUPLICATE", "NO_CONTACT", "INACTIVE"].includes(qualificationStatus);
   const readyForPipeline =
@@ -701,7 +713,7 @@ function QualificationPanel({
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[var(--crm-riviera-text-secondary)]">
                 {phoneValid ? <span className="inline-flex items-center gap-1.5"><Phone className="size-3.5" />{lead.phone}</span> : null}
                 {emailValid ? <span className="inline-flex items-center gap-1.5"><Mail className="size-3.5" />{lead.email}</span> : null}
-                <span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5" />{lead.city || "Secteur à préciser"}{lead.postalCode ? ` (${lead.postalCode})` : ""}</span>
+                <span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5" />{lead.city || "Secteur à préciser"}</span>
               </div>
               <button type="button" disabled={!permissions.canAssign || !canWrite} onClick={() => setModal("owner")} className="mt-2 text-left text-xs font-semibold text-[var(--crm-riviera-text-action)]">Responsable : {owner?.fullName ?? owner?.email ?? "Non attribué"}</button>
             </div>
@@ -752,14 +764,14 @@ function QualificationPanel({
                 <h3 className="text-lg font-semibold">Coordonnées</h3>
                 <DetailValue label="Téléphone" value={phoneValid ? lead.phone : "À compléter"} />
                 <DetailValue label="Email" value={emailValid ? lead.email : "À compléter"} />
-                <DetailValue label="Adresse" value={[lead.address, lead.postalCode].filter(Boolean).join(", ") || "À compléter"} />
+                <DetailValue label="Adresse" value={contactAddress || "À compléter"} />
                 <DetailValue label="Préférence de contact" value={lead.contactPreference || "À préciser"} />
               </RivieraPanel>
               <RivieraPanel className="grid content-start gap-4 p-5 sm:p-6">
                 <h3 className="text-lg font-semibold">Données personnelles</h3>
                 <DetailValue label="Situation" value={lead.personalSituation || "À préciser"} />
                 <DetailValue label="Profession" value={lead.profession || "À préciser"} />
-                <DetailValue label="Résidence actuelle" value={lead.currentResidence || "À préciser"} />
+                <DetailValue label="Résidence actuelle" value={lead.residesAtContactAddress && contactAddress ? "Même adresse que le contact" : lead.currentResidence || "À préciser"} />
               </RivieraPanel>
             </div>
             <RivieraPanel className="grid gap-4 p-5 sm:p-6"><h3 className="flex items-center gap-2 text-lg font-semibold"><CalendarDays className="size-5" />Historique récent</h3><ActivityTimeline lead={lead} activities={contactActivities.slice(0, 4)} /></RivieraPanel>
@@ -767,7 +779,7 @@ function QualificationPanel({
           <aside className="grid content-start gap-5">
             <RivieraPanel className="grid content-start gap-4 p-5 sm:p-6">
               <h3 className="text-lg font-semibold">Informations du contact</h3>
-              <DetailValue label="Source" value={lead.contactSource.replaceAll("_", " ")} />
+              <DetailValue label="Source" value={contactSourceLabel(lead.contactSource)} />
               <DetailValue label="Date d'entrée" value={formatContactDate(lead.createdAt)} />
               <DetailValue label="Vendeur responsable" value={owner?.fullName ?? owner?.email ?? "Non attribué"} />
               <DetailValue label="Dernière activité" value={contactActivities[0] ? formatContactDate(contactActivities[0].created_at) : "Aucune activité"} />
@@ -790,6 +802,13 @@ function QualificationPanel({
             <RivieraPanel className="grid gap-4 p-5 sm:p-6"><h3 className="text-lg font-semibold">Timeline du projet</h3><ActivityTimeline lead={lead} activities={contactActivities} /></RivieraPanel>
           </div>
           <aside className="grid content-start gap-5">
+            {savedLead.companyName ? (
+              <RivieraPanel className="grid gap-4 p-5 sm:p-6">
+                <h3 className="text-lg font-semibold">Achat en société</h3>
+                <DetailValue label="Nom de la société" value={savedLead.companyName} />
+                {savedLead.companySiren ? <DetailValue label="SIREN" value={savedLead.companySiren} /> : null}
+              </RivieraPanel>
+            ) : null}
             <RivieraPanel className="grid gap-4 p-5 sm:p-6"><h3 className="text-lg font-semibold">Intérêt et financement</h3><DetailValue label="Score de maturité" value={lead.interestScore == null ? "À préciser" : `${lead.interestScore}%`} /><DetailValue label="Statut commercial" value={leadStatusLabels[lead.status]} /><DetailValue label="Dossier pipeline" value={pipelineLead?.dossierReference ?? "Aucun dossier créé"} />{pipelineLead ? <DetailValue label="Responsable" value={pipelineLead.assignedToName ?? "Non attribué"} /> : null}</RivieraPanel>
             <RivieraPanel className="grid content-start gap-4 p-5 sm:p-6"><h3 className="text-lg font-semibold">Notes du commercial</h3><Textarea value={lead.notes} onChange={(event) => onUpdate({ notes: event.target.value })} placeholder="Budget, délai, critères, prochaine action…" className="min-h-36 rounded-xl" /><Button type="button" variant="secondary" className={rivieraSecondaryButtonClass} disabled={!canWrite} onClick={() => void onPersist(lead, { notes: lead.notes })}><Save className="size-4" />Enregistrer les notes</Button></RivieraPanel>
             <ContactTasks state={workspace} canWrite={canWrite} onCreate={() => setTaskOpen(true)} />
@@ -825,11 +844,34 @@ function QualificationPanel({
               <div className="grid gap-2"><Label htmlFor="edit-contact-city">Secteur</Label><Input id="edit-contact-city" value={lead.city} onChange={(event) => onUpdate({ city: event.target.value })} /></div>
               <div className="grid gap-2"><Label htmlFor="edit-contact-budget">Budget estimé</Label><Input id="edit-contact-budget" type="number" min="0" step="1000" value={lead.estimatedBudget ?? ""} onChange={(event) => onUpdate({ estimatedBudget: event.target.value ? Number(event.target.value) : null })} /></div>
               <div className="grid gap-2"><Label>Priorité</Label><select aria-label="Priorité du contact" className="min-h-11 rounded-lg border px-3" value={lead.priority} onChange={event => onUpdate({ priority: event.target.value as AdminCrmLead["priority"] })}>{[["low", "Basse"], ["normal", "Normale"], ["high", "Haute"], ["urgent", "Urgente"]].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></div>
-              {([["address", "Adresse du client (rue et commune)"], ["postalCode", "Code postal"], ["contactPreference", "Préférence de contact"], ["personalSituation", "Situation personnelle"], ["profession", "Profession"], ["currentResidence", "Résidence actuelle"], ["contactSource", "Source"]] as const).map(([field, label]) => <div key={field} className="grid gap-2"><Label htmlFor={`edit-contact-${field}`}>{label}</Label><Input id={`edit-contact-${field}`} maxLength={250} value={lead[field]} onChange={event => onUpdate({ [field]: event.target.value })} /></div>)}
+              {([["address", "Numéro et rue"], ["postalCode", "Code postal de l’adresse"], ["addressCity", "Commune de l’adresse"], ["contactPreference", "Préférence de contact"], ["personalSituation", "Situation personnelle"], ["profession", "Profession"]] as const).map(([field, label]) => <div key={field} className="grid gap-2"><Label htmlFor={`edit-contact-${field}`}>{label}</Label><Input id={`edit-contact-${field}`} maxLength={250} value={lead[field] ?? ""} onChange={event => onUpdate({ [field]: event.target.value })} /></div>)}
+              <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={lead.residesAtContactAddress === true}
+                  onChange={(event) => onUpdate({ residesAtContactAddress: event.target.checked })}
+                />
+                La résidence actuelle est à cette adresse
+              </label>
+              {lead.residesAtContactAddress !== true && (
+                <div className="grid gap-2">
+                  <Label htmlFor="edit-contact-residence">Adresse de résidence actuelle</Label>
+                  <Input id="edit-contact-residence" maxLength={250} value={lead.currentResidence} onChange={(event) => onUpdate({ currentResidence: event.target.value })} />
+                </div>
+              )}
+              <div className="grid gap-2">
+                <Label htmlFor="edit-contact-contactSource">Source</Label>
+                <Input
+                  id="edit-contact-contactSource"
+                  maxLength={250}
+                  value={contactSourceLabel(lead.contactSource)}
+                  onChange={(event) => onUpdate({ contactSource: contactSourceFromLabel(event.target.value) })}
+                />
+              </div>
               <div className="grid gap-2"><Label htmlFor="edit-contact-score">Score d’intérêt (%)</Label><Input id="edit-contact-score" type="number" min="0" max="100" value={lead.interestScore ?? ""} onChange={event => onUpdate({ interestScore: event.target.value === "" ? null : Number(event.target.value) })} /></div>
               <div className="grid gap-2 sm:col-span-2"><Label htmlFor="edit-contact-message">Description du projet</Label><Textarea id="edit-contact-message" className="min-h-28" value={lead.message} onChange={(event) => onUpdate({ message: event.target.value })} /></div>
             </div>
-            <ModalActions onCancel={() => setModal(null)} confirmLabel="Enregistrer" pending={actionPending} onConfirm={async () => { setActionPending(true); const success = await onPersist(lead, { name: lead.name, email: lead.email, phone: lead.phone, category: lead.category, city: lead.city, message: lead.message, estimatedBudget: lead.estimatedBudget, priority: lead.priority, address: lead.address, postalCode: lead.postalCode, contactPreference: lead.contactPreference, personalSituation: lead.personalSituation, profession: lead.profession, currentResidence: lead.currentResidence, contactSource: lead.contactSource, ...(lead.interestScore !== savedLead.interestScore ? { interestScore: lead.interestScore } : {}) }); setActionPending(false); if (success) { setActionFeedback("Fiche contact mise à jour."); setModal(null); } }} />
+            <ModalActions onCancel={() => setModal(null)} confirmLabel="Enregistrer" pending={actionPending} onConfirm={async () => { setActionPending(true); const success = await onPersist(lead, { name: lead.name, email: lead.email, phone: lead.phone, category: lead.category, city: lead.city, message: lead.message, estimatedBudget: lead.estimatedBudget, priority: lead.priority, address: lead.address, addressCity: lead.addressCity, postalCode: lead.postalCode, contactPreference: lead.contactPreference, personalSituation: lead.personalSituation, profession: lead.profession, currentResidence: lead.currentResidence, residesAtContactAddress: lead.residesAtContactAddress, contactSource: lead.contactSource, ...(lead.interestScore !== savedLead.interestScore ? { interestScore: lead.interestScore } : {}) }); setActionPending(false); if (success) { setActionFeedback("Fiche contact mise à jour."); setModal(null); } }} />
           </div>
         </ContactModal>
       ) : null}

@@ -2,7 +2,7 @@ import type { Tables } from "./supabase";
 export type ContactWorkspace = {
   searches: Pick<
     Tables<"buyer_searches">,
-    "id" | "property_types" | "cities" | "max_budget" | "min_surface" | "min_rooms" | "land_buildable" | "land_serviced"
+    "id" | "property_types" | "cities" | "postal_code" | "min_budget" | "max_budget" | "min_surface" | "min_rooms" | "land_buildable" | "land_serviced"
   >[];
   tasks: Pick<
     Tables<"tasks">,

@@ -73,7 +73,7 @@ export async function GET(
       if (result.error) throw result.error;
     let searchQuery = client
       .from("buyer_searches")
-      .select("id,property_types,cities,max_budget,min_surface,min_rooms,land_buildable,land_serviced")
+      .select("id,property_types,cities,postal_code,min_budget,max_budget,min_surface,min_rooms,land_buildable,land_serviced")
       .eq("contact_id", id);
     if (auth.session.profile.role === "AGENT")
       searchQuery = searchQuery.eq("assigned_to", auth.session.user.id);

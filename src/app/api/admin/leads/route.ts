@@ -36,7 +36,8 @@ const contactPatchShape = z.object({
   archived: z.boolean().optional(), activeProspect: z.boolean().optional(),
   notes: optionalText, assignmentReason: optionalText, name: optionalText, email: optionalText,
   phone: optionalText, category: optionalText, city: optionalText, message: optionalText,
-  address: optionalText, postalCode: optionalText, contactPreference: optionalText,
+  address: optionalText, addressCity: optionalText, postalCode: optionalText, contactPreference: optionalText,
+  residesAtContactAddress: z.boolean().nullable().optional(),
   personalSituation: optionalText, profession: optionalText, currentResidence: optionalText, contactSource: optionalText,
 }).passthrough();
 
@@ -143,11 +144,15 @@ export async function POST(request: NextRequest) {
       qualification_source: "AUTO",
       active_prospect: hasUsableContactMethod(data.email, data.phone),
       address: data.contactDetails.address,
+      address_city: data.contactDetails.addressCity,
       postal_code: data.contactDetails.postalCode,
       contact_preference: data.contactDetails.contactPreference,
       personal_situation: data.contactDetails.personalSituation,
       profession: data.contactDetails.profession,
       current_residence: data.contactDetails.currentResidence,
+      resides_at_contact_address: data.residesAtContactAddress,
+      company_name: data.companyName,
+      company_siren: data.companySiren,
       priority: data.priority,
       interest_score: data.interestScore,
       interest_score_basis: data.interestBasis,
@@ -190,6 +195,8 @@ export async function PATCH(request: NextRequest) {
     assignedTo?: string | null;
     assignmentReason?: string;
     address?: string;
+    addressCity?: string;
+    residesAtContactAddress?: boolean | null;
     postalCode?: string;
     contactPreference?: string;
     personalSituation?: string;
@@ -321,11 +328,16 @@ export async function PATCH(request: NextRequest) {
   if (payload.table === "contacts") {
     if ("assignedTo" in payload) contactUpdates.assigned_to = payload.assignedTo || null;
     if (typeof payload.address === "string") contactUpdates.address = payload.address.trim() || null;
+    if (typeof payload.addressCity === "string") contactUpdates.address_city = payload.addressCity.trim() || null;
     if (typeof payload.postalCode === "string") contactUpdates.postal_code = payload.postalCode.trim() || null;
     if (typeof payload.contactPreference === "string") contactUpdates.contact_preference = payload.contactPreference.trim() || null;
     if (typeof payload.personalSituation === "string") contactUpdates.personal_situation = payload.personalSituation.trim() || null;
     if (typeof payload.profession === "string") contactUpdates.profession = payload.profession.trim() || null;
     if (typeof payload.currentResidence === "string") contactUpdates.current_residence = payload.currentResidence.trim() || null;
+    if ("residesAtContactAddress" in payload) {
+      contactUpdates.resides_at_contact_address = payload.residesAtContactAddress ?? null;
+      if (payload.residesAtContactAddress) contactUpdates.current_residence = null;
+    }
     if ("interestScore" in payload) {
       contactUpdates.interest_score = payload.interestScore ?? null;
       contactUpdates.interest_score_basis = null;

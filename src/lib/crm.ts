@@ -8,6 +8,45 @@ import type {
 
 export const assignableProfileRoles = ["ADMIN", "DIRECTOR", "AGENT"] as const;
 
+export const contactSourceLabels: Readonly<Record<string, string>> = {
+  AGENCY: "Agence",
+  WEBSITE: "Site web",
+  REFERRAL: "Recommandation",
+  PORTAL: "Portail immobilier",
+  SOCIAL: "Réseaux sociaux",
+  PHONE: "Téléphone",
+  EMAIL: "E-mail",
+  CONTACT_FORM: "Formulaire de contact",
+  ESTIMATION_FORM: "Formulaire d’estimation",
+  IMPORT_CSV: "Import CSV",
+  LEGACY_IMPORT: "Import historique",
+  LESTY_GED_CONTACT: "Import Lesty",
+};
+
+export function contactSourceLabel(source: string) {
+  const code = source.trim().toUpperCase();
+  return Object.hasOwn(contactSourceLabels, code) ? contactSourceLabels[code] : source;
+}
+
+export function contactSourceFromLabel(source: string) {
+  return Object.entries(contactSourceLabels).find(([, label]) => label === source)?.[0] ?? source;
+}
+
+const projectTypeLabels: Readonly<Record<string, string>> = {
+  buyer: "Achat",
+  seller: "Vente",
+  mixed: "Achat et vente",
+  general: "Projet à préciser",
+  investment: "Investissement",
+  primary_residence: "Résidence principale",
+  secondary_residence: "Résidence secondaire",
+};
+
+export function projectTypeLabel(type: string) {
+  const code = type.trim().toLowerCase();
+  return Object.hasOwn(projectTypeLabels, code) ? projectTypeLabels[code] : type;
+}
+
 export const commercialOfferStatuses = [
   "DRAFT",
   "TO_BE_SIGNED",

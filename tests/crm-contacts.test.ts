@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { validateContactCreationDetails } from "../src/lib/contact-creation";
+import { projectStages, projectTimelines, validateContactCreationDetails } from "../src/lib/contact-creation";
+import { contactSourceFromLabel, contactSourceLabel, projectTypeLabel } from "../src/lib/crm";
 import {
   contactActionSchema,
   contactNeedsFollowUp,
@@ -12,6 +13,15 @@ import {
 import type { AdminCrmLead, PipelineTask } from "../src/types/crm";
 
 const id = "3f660da3-bc56-49c9-b727-458612de11c2";
+
+test("les codes CRM s’affichent en français et les sources personnalisées sont conservées", () => {
+  assert.equal(contactSourceLabel("AGENCY"), "Agence");
+  assert.equal(contactSourceLabel("LESTY_GED_CONTACT"), "Import Lesty");
+  assert.equal(contactSourceFromLabel("Réseaux sociaux"), "SOCIAL");
+  assert.equal(contactSourceFromLabel(contactSourceLabel("Portes ouvertes")), "Portes ouvertes");
+  assert.equal(projectTypeLabel("BUYER"), "Achat");
+  assert.equal(projectTypeLabel("mixed"), "Achat et vente");
+});
 
 test("un projet vide ou partiel reçoit un score sans bloquer la création", () => {
   const errors = {};
@@ -25,7 +35,9 @@ test("un projet vide ou partiel reçoit un score sans bloquer la création", () 
 });
 
 test("le barème atteint 100 pour un achat, un terrain ou une vente", () => {
-  const mature = { projectStage: "ready", projectTimeline: "soon", message: "Projet défini avec le client." };
+  assert.equal(projectStages.length, 8);
+  assert.equal(projectTimelines.length, 8);
+  const mature = { projectStage: "signing", projectTimeline: "under_2_weeks", message: "Projet défini avec le client." };
   const purchase = validateContactCreationDetails({
     ...mature, propertyType: "house", minSurface: "95", minRooms: "4",
   }, "Achat", "Hyères", 450500.25, {});
@@ -52,6 +64,8 @@ test("un terrain conserve ses critères et ignore les pièces, une vente conserv
   assert.deepEqual(terrain.search, {
     property_types: ["land"],
     cities: ["Hyères"],
+    postal_code: null,
+    min_budget: null,
     max_budget: 220500.25,
     min_surface: 650,
     min_rooms: null,
@@ -64,6 +78,32 @@ test("un terrain conserve ses critères et ignore les pièces, une vente conserv
   assert.equal(seller.search, null);
   assert.equal(seller.contactDetails.address, "12 rue du Littoral, Toulon");
   assert.equal(seller.contactDetails.postalCode, "83000");
+});
+
+test("création : commune, résidence, société et fourchette de budget", () => {
+  const details = {
+    addressCity: "Toulon", residenceAddress: "same", currentResidence: "Ancienne adresse",
+    purchaseMode: "company", companyName: "SCI de recette", companySiren: "123 456 789",
+    minBudget: "300000.25", searchPostalCode: "83400",
+  };
+  const errors = {};
+  const buyer = validateContactCreationDetails(details, "Achat", "Hyères", 450000, errors);
+  assert.deepEqual(errors, {});
+  assert.equal(buyer.contactDetails.addressCity, "Toulon");
+  assert.equal(buyer.residesAtContactAddress, true);
+  assert.equal(buyer.contactDetails.currentResidence, null);
+  assert.equal(buyer.companyName, "SCI de recette");
+  assert.equal(buyer.companySiren, "123456789");
+  assert.equal(buyer.search?.postal_code, "83400");
+  assert.equal(buyer.search?.min_budget, 300000.25);
+  assert.equal(validateContactCreationDetails({ minBudget: "300000" }, "Achat", "", null, {}).interestScore, 15);
+  validateContactCreationDetails({ ...details, companySiren: "123" }, "Achat", "Hyères", 200000, errors);
+  assert.deepEqual(Object.keys(errors).sort(), ["companySiren", "minBudget"]);
+  const seller = validateContactCreationDetails({ ...details, residenceAddress: "different" }, "Vente", "", null, {});
+  assert.equal(seller.residesAtContactAddress, false);
+  assert.equal(seller.contactDetails.currentResidence, "Ancienne adresse");
+  assert.equal(seller.companyName, null);
+  assert.equal(seller.search, null);
 });
 
 test("une recherche d’achat valide le type, la surface et le nombre entier de pièces", () => {

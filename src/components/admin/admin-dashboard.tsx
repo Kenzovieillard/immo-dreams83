@@ -42,6 +42,7 @@ import {
   type CrmTab,
 } from "@/components/admin/crm-mobile-navigation";
 import { CrmRivieraContacts } from "@/components/admin/crm-riviera-contacts";
+import { ContactPostalCityFields } from "@/components/admin/contact-postal-city-fields";
 import { CrmRivieraHeader } from "@/components/admin/crm-riviera-header";
 import { StatisticsSidebarLinks, StatisticsWorkspace } from "@/components/admin/statistics/statistics-workspace";
 import { SettingsWorkspace } from "@/components/admin/settings/settings-workspace";
@@ -94,6 +95,7 @@ import {
   contactQualificationStatusLabels,
   contactRoleLabels,
   contactRoles,
+  contactSourceLabel,
   commercialOfferStatusLabels,
   deriveContactRole,
   hasUsableContactMethod,
@@ -419,10 +421,17 @@ type ContactFormState = {
   message: string;
   address: string;
   postalCode: string;
+  addressCity: string;
   contactPreference: string;
   personalSituation: string;
   profession: string;
   currentResidence: string;
+  residenceAddress: "same" | "different";
+  searchPostalCode: string;
+  minBudget: string;
+  purchaseMode: "personal" | "company";
+  companyName: string;
+  companySiren: string;
   priority: string;
   propertyType: string;
   minSurface: string;
@@ -446,10 +455,17 @@ const emptyContactForm: ContactFormState = {
   message: "",
   address: "",
   postalCode: "",
+  addressCity: "",
   contactPreference: "",
   personalSituation: "",
   profession: "",
   currentResidence: "",
+  residenceAddress: "same",
+  searchPostalCode: "",
+  minBudget: "",
+  purchaseMode: "personal",
+  companyName: "",
+  companySiren: "",
   priority: "normal",
   propertyType: "",
   minSurface: "",
@@ -2000,11 +2016,15 @@ function normalizeContacts(items: ContactLead[]): AdminLead[] {
     pipelineLeadId: lead.pipeline_lead_id ?? null,
     assignedTo: lead.assigned_to ?? null,
     address: lead.address ?? "",
+    addressCity: lead.address_city ?? "",
     postalCode: lead.postal_code ?? "",
     contactPreference: lead.contact_preference ?? "",
     personalSituation: lead.personal_situation ?? "",
     profession: lead.profession ?? "",
     currentResidence: lead.current_residence ?? "",
+    residesAtContactAddress: lead.resides_at_contact_address ?? null,
+    companyName: lead.company_name ?? "",
+    companySiren: lead.company_siren ?? "",
     interestScore: lead.interest_score ?? null,
     interestScoreEstimated: lead.interest_score_basis != null,
     estimatedBudget: lead.estimated_budget ?? null,
@@ -2077,6 +2097,10 @@ function CreateContactCard({
   const submissionPending = useRef(false);
   const searching = isBuyerSearch(form.requestType);
   const land = form.requestType === "Terrain" || form.propertyType === "land";
+  const assignedMember = team.find((member) => member.id === form.assignedTo);
+  const assignedLabel = form.assignedTo === "UNASSIGNED"
+    ? "Non attribué"
+    : assignedMember?.fullName ?? assignedMember?.email ?? "Conseiller indisponible";
   const budget = form.estimatedBudget.trim();
   const { interestScore } = validateContactCreationDetails(
     form, form.requestType, form.city.trim(), budget ? Number(budget) : null, {},
@@ -2118,7 +2142,7 @@ function CreateContactCard({
     );
   }
 
-  function renderMinimum(field: "minSurface" | "minRooms", label: string, min: string, step: string) {
+  function renderMinimum(field: "minSurface" | "minRooms" | "minBudget", label: string, min: string, step: string) {
     return (
       <div className="grid gap-2">
         <Label htmlFor={`contact-${field}`}>{label}</Label>
@@ -2127,6 +2151,25 @@ function CreateContactCard({
           type="number"
           min={min}
           step={step}
+          value={form[field]}
+          onChange={(event) => updateField(field, event.target.value)}
+          className="h-11 rounded-xl"
+          {...fieldErrorAttributes(field)}
+        />
+        {renderFieldError(field)}
+      </div>
+    );
+  }
+
+  function renderTextField(field: keyof ContactFormState, label: string, className?: string, required = false) {
+    return (
+      <div className={cn("grid gap-2", className)}>
+        <Label htmlFor={`contact-${field}`}>{label}</Label>
+        <Input
+          id={`contact-${field}`}
+          maxLength={250}
+          inputMode={field === "companySiren" ? "numeric" : undefined}
+          required={required}
           value={form[field]}
           onChange={(event) => updateField(field, event.target.value)}
           className="h-11 rounded-xl"
@@ -2242,20 +2285,30 @@ function CreateContactCard({
                 />
                 {renderFieldError("phone")}
               </div>
-              {contactDetailFields.map(([field, label]) => (
-                <div key={field} className={cn("grid gap-2", field === "address" && "sm:col-span-2")}>
-                  <Label htmlFor={`contact-${field}`}>{label}</Label>
-                  <Input
-                    id={`contact-${field}`}
-                    maxLength={250}
-                    value={form[field]}
-                    onChange={(event) => updateField(field, event.target.value)}
-                    className="h-11 rounded-xl"
-                    {...fieldErrorAttributes(field)}
-                  />
-                  {renderFieldError(field)}
-                </div>
-              ))}
+              {renderTextField("address", "Numéro et rue", "sm:col-span-2")}
+              <ContactPostalCityFields
+                id="contact-address"
+                postalCode={form.postalCode}
+                city={form.addressCity}
+                postalLabel="Code postal de l’adresse"
+                cityLabel="Commune de l’adresse"
+                postalError={fieldErrors.postalCode}
+                cityError={fieldErrors.addressCity}
+                onPostalCodeChange={(value) => updateField("postalCode", value)}
+                onCityChange={(value) => updateField("addressCity", value)}
+              />
+              <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={form.residenceAddress === "same"}
+                  onChange={(event) => updateField("residenceAddress", event.target.checked ? "same" : "different")}
+                  className="size-4 shrink-0"
+                />
+                La résidence actuelle est à cette adresse
+              </label>
+              {form.residenceAddress === "different" && renderTextField("currentResidence", "Adresse de résidence actuelle", "sm:col-span-2")}
+              {contactDetailFields.filter(([field]) => !["address", "postalCode", "addressCity", "currentResidence"].includes(field))
+                .map(([field, label]) => <div key={field}>{renderTextField(field, label)}</div>)}
             </div>
           </section>
           <section className="grid gap-5 rounded-2xl border border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)] p-4 sm:p-6">
@@ -2269,7 +2322,7 @@ function CreateContactCard({
                   onValueChange={(value) => value && updateField("requestType", value)}
                 >
                   <SelectTrigger id="contact-request-type" className="h-11 w-full rounded-xl" {...fieldErrorAttributes("requestType")}>
-                    <SelectValue />
+                    <SelectValue>{form.requestType}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {contactRequestTypes.map((requestType) => (
@@ -2281,16 +2334,20 @@ function CreateContactCard({
                 </Select>
                 {renderFieldError("requestType")}
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="contact-city">{searching ? "Commune recherchée" : "Commune du projet"}</Label>
-                <Input
-                  id="contact-city"
-                  value={form.city}
-                  onChange={(event) => updateField("city", event.target.value)}
-                  placeholder="Solliès-Pont, Toulon, Hyères..."
-                  className="h-11 rounded-xl"
+              {searching ? (
+                <ContactPostalCityFields
+                  id="contact"
+                  postalCode={form.searchPostalCode}
+                  city={form.city}
+                  postalLabel="Code postal recherché"
+                  cityLabel="Commune recherchée"
+                  postalError={fieldErrors.searchPostalCode}
+                  cityError={fieldErrors.city}
+                  onPostalCodeChange={(value) => updateField("searchPostalCode", value)}
+                  onCityChange={(value) => updateField("city", value)}
                 />
-              </div>
+              ) : renderTextField("city", "Commune du projet")}
+              {searching && renderMinimum("minBudget", "Budget minimal (€)", "0", "0.01")}
               <div className="grid gap-2">
                 <Label htmlFor="contact-budget">{searching ? "Budget maximal (€)" : "Budget estimé (€)"}</Label>
                 <Input
@@ -2316,23 +2373,42 @@ function CreateContactCard({
                   {renderSelect("servicing", "Terrain viabilisé", landPreferences)}
                 </>
               ) : renderMinimum("minRooms", "Nombre minimal de pièces", "1", "1"))}
+              {searching && (
+                <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={form.purchaseMode === "company"}
+                    onChange={(event) => updateField("purchaseMode", event.target.checked ? "company" : "personal")}
+                    className="size-4 shrink-0"
+                  />
+                  Achat en société
+                </label>
+              )}
+              {searching && form.purchaseMode === "company" && (
+                <>
+                  {renderTextField("companyName", "Nom de la société *", undefined, true)}
+                  {renderTextField("companySiren", "SIREN (facultatif)")}
+                </>
+              )}
               <div className="grid gap-2">
                 <Label>Source</Label>
                 <Select disabled={submitting} value={form.source} onValueChange={(value) => value && updateField("source", value)}>
-                  <SelectTrigger className="h-11 w-full rounded-xl" aria-label="Source du contact"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-11 w-full rounded-xl" aria-label="Source du contact">
+                    <SelectValue>{contactSourceLabel(form.source)}</SelectValue>
+                  </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="AGENCY">Agence</SelectItem>
-                    <SelectItem value="WEBSITE">Site web</SelectItem>
-                    <SelectItem value="REFERRAL">Recommandation</SelectItem>
-                    <SelectItem value="PORTAL">Portail immobilier</SelectItem>
-                    <SelectItem value="SOCIAL">Réseaux sociaux</SelectItem>
+                    {["AGENCY", "WEBSITE", "REFERRAL", "PORTAL", "SOCIAL"].map((source) => (
+                      <SelectItem key={source} value={source}>{contactSourceLabel(source)}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="grid gap-2 sm:col-span-2">
                 <Label>Vendeur responsable</Label>
                 <Select disabled={submitting} value={form.assignedTo} onValueChange={(value) => value && updateField("assignedTo", value)}>
-                  <SelectTrigger className="h-11 w-full rounded-xl" aria-label="Vendeur responsable" {...fieldErrorAttributes("assignedTo")}><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-11 w-full rounded-xl" aria-label="Vendeur responsable" {...fieldErrorAttributes("assignedTo")}>
+                    <SelectValue>{assignedLabel}</SelectValue>
+                  </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="UNASSIGNED">Non attribué</SelectItem>
                     {team.filter((member) => member.isActive).map((member) => (

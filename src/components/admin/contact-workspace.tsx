@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, Plus } from "lucide-react";
-import { propertyTypeLabels, type PropertyType } from "@/data/properties";
+import { propertyStatusLabels, propertyTypeLabels, type PropertyStatus, type PropertyType } from "@/data/properties";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CommercialDialog } from "@/components/commercial/commercial-design-ui";
 import { commercialLabel } from "@/lib/commercial-presentation";
+import { projectTypeLabel } from "@/lib/crm";
 import type { ContactAction } from "@/lib/contact-rules";
 import type { ContactWorkspace } from "@/types/contact-workspace";
 import type { AdminTeamMember } from "@/types/crm";
@@ -106,9 +107,10 @@ export function ContactProjects({
       {state.data?.searches?.map((search) => {
         const land = search.property_types.includes("land");
         const fields = [
+          ["Budget minimal", search.min_budget == null ? null : money(search.min_budget)],
           ["Budget maximal", search.max_budget == null ? null : money(search.max_budget)],
           ["Type de bien", search.property_types.map((type) => Object.hasOwn(propertyTypeLabels, type) ? propertyTypeLabels[type as PropertyType] : type).join(", ")],
-          ["Commune recherchée", search.cities.join(", ")],
+          ["Commune recherchée", [search.cities.join(", "), search.postal_code].filter(Boolean).join(" · ")],
           [land ? "Surface minimale du terrain" : "Surface minimale", search.min_surface == null ? null : `${search.min_surface} m²`],
           ...(land ? [
             ["Terrain constructible", search.land_buildable == null ? null : search.land_buildable ? "Oui" : "Non"],
@@ -140,7 +142,7 @@ export function ContactProjects({
             <div>
               <dt className="text-[#66716c]">Type de projet</dt>
               <dd className="mt-1 font-semibold">
-                {commercialLabel(project.project_type ?? "À préciser")}
+                {project.project_type ? projectTypeLabel(project.project_type) : "À préciser"}
               </dd>
             </div>
             <div>
@@ -713,7 +715,9 @@ export function ContactRelated({
                   : money(property.price)}
               </strong>
               <RivieraStatusBadge>
-                {commercialLabel(property.status)}
+                {Object.hasOwn(propertyStatusLabels, property.status)
+                  ? propertyStatusLabels[property.status as PropertyStatus]
+                  : "À préciser"}
               </RivieraStatusBadge>
               <Link
                 href={

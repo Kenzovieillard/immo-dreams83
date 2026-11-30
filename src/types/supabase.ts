@@ -274,6 +274,8 @@ export type Database = {
           land_buildable: boolean | null
           land_serviced: boolean | null
           max_budget: number | null
+          min_budget: number | null
+          postal_code: string | null
           min_rooms: number | null
           min_surface: number | null
           property_types: string[]
@@ -289,6 +291,8 @@ export type Database = {
           land_buildable?: boolean | null
           land_serviced?: boolean | null
           max_budget?: number | null
+          min_budget?: number | null
+          postal_code?: string | null
           min_rooms?: number | null
           min_surface?: number | null
           property_types?: string[]
@@ -304,6 +308,8 @@ export type Database = {
           land_buildable?: boolean | null
           land_serviced?: boolean | null
           max_budget?: number | null
+          min_budget?: number | null
+          postal_code?: string | null
           min_rooms?: number | null
           min_surface?: number | null
           property_types?: string[]
@@ -439,6 +445,10 @@ export type Database = {
           estimated_budget: number | null
           id: string
           interest_score_basis: Json | null
+          address_city: string | null
+          resides_at_contact_address: boolean | null
+          company_name: string | null
+          company_siren: string | null
           interest_score: number | null
           last_contacted_at: string | null
           message: string
@@ -477,6 +487,10 @@ export type Database = {
           estimated_budget?: number | null
           id?: string
           interest_score_basis?: Json | null
+          address_city?: string | null
+          resides_at_contact_address?: boolean | null
+          company_name?: string | null
+          company_siren?: string | null
           interest_score?: number | null
           last_contacted_at?: string | null
           message: string
@@ -515,6 +529,10 @@ export type Database = {
           estimated_budget?: number | null
           id?: string
           interest_score_basis?: Json | null
+          address_city?: string | null
+          resides_at_contact_address?: boolean | null
+          company_name?: string | null
+          company_siren?: string | null
           interest_score?: number | null
           last_contacted_at?: string | null
           message?: string

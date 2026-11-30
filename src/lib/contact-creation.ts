@@ -1,10 +1,12 @@
 import { propertyTypeLabels, type PropertyType } from "@/data/properties";
 import { getStringField, type FieldErrors } from "@/lib/lead-validation";
+import { isMapPostalCode } from "@/lib/property-communes";
 import type { Tables } from "@/types/supabase";
 
 export const contactDetailFields = [
-  ["address", "Adresse du client (rue et commune)"],
+  ["address", "Numéro et rue"],
   ["postalCode", "Code postal"],
+  ["addressCity", "Commune de l’adresse"],
   ["contactPreference", "Préférence de contact"],
   ["personalSituation", "Situation personnelle"],
   ["profession", "Profession"],
@@ -13,15 +15,32 @@ export const contactDetailFields = [
 
 export const projectStages = [
   ["exploring", "Premières démarches", 5],
+  ["needs", "Premiers critères définis", 8],
   ["defined", "Projet défini", 15],
-  ["ready", "Prêt à avancer", 25],
+  ["price_confirmed", "Financement ou prix de vente clarifié", 17],
+  ["market_started", "Recherche ou mise en vente lancée", 19],
+  ["visits_started", "Visites en cours", 21],
+  ["negotiating", "Offre ou négociation en cours", 23],
+  ["signing", "Prêt à passer à la signature", 25],
 ] as const;
 
 export const projectTimelines = [
-  ["later", "Plus de 6 mois", 5],
-  ["medium", "3 à 6 mois", 12],
-  ["soon", "Moins de 3 mois", 20],
+  ["over_12_months", "Plus de 12 mois", 2],
+  ["6_to_12_months", "De 6 à 12 mois", 5],
+  ["4_to_6_months", "De 4 à moins de 6 mois", 9],
+  ["3_to_4_months", "De 3 à moins de 4 mois", 12],
+  ["2_to_3_months", "De 2 à moins de 3 mois", 14],
+  ["1_to_2_months", "De 1 à moins de 2 mois", 16],
+  ["2_weeks_to_1_month", "De 2 semaines à moins d’un mois", 18],
+  ["under_2_weeks", "Moins de 2 semaines", 20],
 ] as const;
+
+const legacyStagePoints: Readonly<Record<string, number>> = { ready: 25 };
+const legacyTimelinePoints: Readonly<Record<string, number>> = { later: 5, medium: 12, soon: 20 };
+
+function getProjectPoints(value: string, choices: readonly (readonly [string, string, number])[], legacy: Readonly<Record<string, number>>) {
+  return choices.find(([code]) => code === value)?.[2] ?? (Object.hasOwn(legacy, value) ? legacy[value] : undefined);
+}
 
 export const landPreferences = [
   ["required", "Oui"],
@@ -33,7 +52,7 @@ export function isBuyerSearch(requestType: string) {
 }
 
 type SearchCriteria = Pick<Tables<"buyer_searches">,
-  "property_types" | "cities" | "max_budget" | "min_surface" | "min_rooms" | "land_buildable" | "land_serviced"
+  "property_types" | "cities" | "postal_code" | "min_budget" | "max_budget" | "min_surface" | "min_rooms" | "land_buildable" | "land_serviced"
 >;
 
 function scoreContactProject(
@@ -47,10 +66,10 @@ function scoreContactProject(
 ) {
   const buying = isBuyerSearch(requestType);
   const land = search?.property_types.includes("land");
-  const budgetProvided = budget !== null && Number.isFinite(budget) && budget >= 0;
+  const budgetProvided = [budget, search?.min_budget].some((value) => value != null && Number.isFinite(value) && value >= 0);
   const points = {
-    stage: projectStages.find(([value]) => value === stage)?.[2] ?? 0,
-    timeline: projectTimelines.find(([value]) => value === timeline)?.[2] ?? 0,
+    stage: getProjectPoints(stage, projectStages, legacyStagePoints) ?? 0,
+    timeline: getProjectPoints(timeline, projectTimelines, legacyTimelinePoints) ?? 0,
     description: getStringField(payload, "message") ? 5 : 0,
     budget: budgetProvided ? (buying ? 15 : 30) : 0,
     city: city ? (buying ? 10 : 20) : 0,
@@ -80,11 +99,35 @@ export function validateContactCreationDetails(
   })) as Record<(typeof contactDetailFields)[number][0], string | null>;
   const stage = getStringField(payload, "projectStage");
   const timeline = getStringField(payload, "projectTimeline");
-  if (stage && !projectStages.some(([value]) => value === stage)) fieldErrors.projectStage = "Choisissez un stade valide.";
-  if (timeline && !projectTimelines.some(([value]) => value === timeline)) fieldErrors.projectTimeline = "Choisissez un délai valide.";
-  if (!isBuyerSearch(requestType)) {
-    return { contactDetails, search: null, ...scoreContactProject(payload, requestType, city, budget, stage, timeline, null) };
+  if (stage && getProjectPoints(stage, projectStages, legacyStagePoints) === undefined) fieldErrors.projectStage = "Choisissez un stade valide.";
+  if (timeline && getProjectPoints(timeline, projectTimelines, legacyTimelinePoints) === undefined) fieldErrors.projectTimeline = "Choisissez un délai valide.";
+  const residenceChoice = getStringField(payload, "residenceAddress");
+  const residesAtContactAddress = residenceChoice === "same" ? true : residenceChoice === "different" ? false : null;
+  if (residesAtContactAddress) {
+    contactDetails.currentResidence = null;
+    delete fieldErrors.currentResidence;
   }
+  const buying = isBuyerSearch(requestType);
+  const buysThroughCompany = buying && getStringField(payload, "purchaseMode") === "company";
+  const companyName = buysThroughCompany ? getStringField(payload, "companyName") : "";
+  const companySiren = buysThroughCompany ? getStringField(payload, "companySiren").replace(/\s/g, "") : "";
+  if (buysThroughCompany && (!companyName || companyName.length > 250)) fieldErrors.companyName = "Renseignez le nom de la société (250 caractères maximum).";
+  if (companySiren && !/^\d{9}$/.test(companySiren)) fieldErrors.companySiren = "Le SIREN doit comporter neuf chiffres.";
+  const savedDetails = {
+    contactDetails,
+    residesAtContactAddress,
+    companyName: companyName || null,
+    companySiren: companySiren || null,
+  };
+  if (!buying) {
+    return { ...savedDetails, search: null, ...scoreContactProject(payload, requestType, city, budget, stage, timeline, null) };
+  }
+  const searchPostalCode = getStringField(payload, "searchPostalCode");
+  if (searchPostalCode && !isMapPostalCode(searchPostalCode)) fieldErrors.searchPostalCode = "Saisissez un code postal à cinq chiffres.";
+  const minBudgetText = getStringField(payload, "minBudget");
+  const minBudget = minBudgetText ? Number(minBudgetText) : null;
+  if (minBudget != null && (!Number.isFinite(minBudget) || minBudget < 0)) fieldErrors.minBudget = "Saisissez un budget minimum positif ou nul.";
+  else if (minBudget != null && budget != null && minBudget > budget) fieldErrors.minBudget = "Le budget minimal doit être inférieur ou égal au budget maximal.";
   const propertyType = requestType === "Terrain" ? "land" : getStringField(payload, "propertyType");
   if (propertyType && !Object.hasOwn(propertyTypeLabels, propertyType)) fieldErrors.propertyType = "Choisissez un type de bien valide.";
   const land = propertyType === "land";
@@ -100,10 +143,12 @@ export function validateContactCreationDetails(
   for (const [field, preference] of Object.entries({ constructibility, servicing })) {
     if (preference && !landPreferences.some(([value]) => value === preference)) fieldErrors[field] = "Choisissez une option valide.";
   }
-  const search = propertyType || city || budget !== null || minSurface !== null || minRooms !== null
+  const search = propertyType || city || searchPostalCode || budget !== null || minBudget !== null || minSurface !== null || minRooms !== null
     ? {
         property_types: propertyType ? [propertyType as PropertyType] : [],
         cities: city ? [city] : [],
+        postal_code: searchPostalCode || null,
+        min_budget: minBudget,
         max_budget: budget,
         min_surface: minSurface,
         min_rooms: minRooms,
@@ -111,7 +156,7 @@ export function validateContactCreationDetails(
         land_serviced: parseLandPreference(servicing),
       }
     : null;
-  return { contactDetails, search, ...scoreContactProject(payload, requestType, city, budget, stage, timeline, search) };
+  return { ...savedDetails, search, ...scoreContactProject(payload, requestType, city, budget, stage, timeline, search) };
 }
 
 function parseLandPreference(value: string) {
