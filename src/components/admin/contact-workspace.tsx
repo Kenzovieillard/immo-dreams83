@@ -473,12 +473,15 @@ export function ContactTasks({
 export function ContactActivities({
   state,
   canWrite,
+  onExchangeRecorded,
 }: {
   state: ContactWorkspaceState;
   canWrite: boolean;
+  onExchangeRecorded?: () => Promise<void> | void;
 }) {
   const [filter, setFilter] = useState("ALL");
   const [formOpen, setFormOpen] = useState(false);
+  const [exchangeKind, setExchangeKind] = useState<"CALL" | "EMAIL" | "NOTE" | "MEETING">("CALL");
   const entries = state.data?.activities ?? [];
   const kind = (entry: (typeof entries)[number]) => {
     const metadata =
@@ -504,7 +507,7 @@ export function ContactActivities({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-semibold">Historique des échanges</h3>
           {canWrite && (
-            <Button variant="outline" onClick={() => setFormOpen(true)}>
+            <Button variant="outline" onClick={() => { setExchangeKind("CALL"); setFormOpen(true); }}>
               Consigner un échange
             </Button>
           )}
@@ -543,6 +546,8 @@ export function ContactActivities({
                 className="border-l-2 border-[#dce5d7] pl-4"
               >
                 <p className="text-sm font-semibold">{entry.action}</p>
+                {metadata.outcome === "NO_REPLY" && <p className="text-sm">Relance sans réponse</p>}
+                {metadata.outcome === "REPLIED" && <p className="text-sm">Réponse reçue</p>}
                 {typeof metadata.description === "string" && (
                   <p className="mt-1 whitespace-pre-wrap text-sm text-[#66716c]">
                     {metadata.description}
@@ -611,20 +616,26 @@ export function ContactActivities({
             onSubmit={async (event) => {
               event.preventDefault();
               const values = new FormData(event.currentTarget);
+              const outcome = values.get("outcome");
               if (
                 await state.act({
                   action: "log-activity",
-                  kind: String(values.get("kind")) as "CALL",
+                  kind: exchangeKind,
+                  outcome: outcome === "NO_REPLY" || outcome === "REPLIED" ? outcome : undefined,
                   description: String(values.get("description")),
                 })
-              )
+              ) {
                 setFormOpen(false);
+                await onExchangeRecorded?.();
+              }
             }}
           >
             <label className="grid gap-2">
               Type
               <select
                 name="kind"
+                value={exchangeKind}
+                onChange={(event) => setExchangeKind(event.target.value as typeof exchangeKind)}
                 className="min-h-11 rounded-lg border bg-white px-3"
               >
                 <option value="CALL">Appel</option>
@@ -633,6 +644,16 @@ export function ContactActivities({
                 <option value="MEETING">Rendez-vous</option>
               </select>
             </label>
+            {(exchangeKind === "CALL" || exchangeKind === "EMAIL") && (
+              <label className="grid gap-2">
+                Résultat de l’échange
+                <select name="outcome" className="min-h-11 rounded-lg border bg-white px-3">
+                  <option value="">Non renseigné</option>
+                  <option value="NO_REPLY">Relance sans réponse</option>
+                  <option value="REPLIED">Réponse reçue</option>
+                </select>
+              </label>
+            )}
             <label className="grid gap-2">
               Compte rendu
               <Textarea

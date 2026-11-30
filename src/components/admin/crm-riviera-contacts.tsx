@@ -215,7 +215,8 @@ export function CrmRivieraContacts({
   const permissions = contactPermissions(userRole);
   const [bulkFeedback, setBulkFeedback] = useState("");
   const [sortByName, setSortByName] = useState(false);
-  function resetFilters() { onSearchChange(""); setQualificationFilter("ALL"); setRoleFilter("ALL"); setOwnerFilter("ALL"); setSectorFilter("ALL"); setSourceFilter("ALL"); setBudgetFilter("ALL"); setPage(1); }
+  const [archiveOnly, setArchiveOnly] = useState(false);
+  function resetFilters() { setArchiveOnly(false); onSearchChange(""); setQualificationFilter("ALL"); setRoleFilter("ALL"); setOwnerFilter("ALL"); setSectorFilter("ALL"); setSourceFilter("ALL"); setBudgetFilter("ALL"); setPage(1); }
   const [queueTime, setQueueTime] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setQueueTime(Date.now()), 60_000);
@@ -232,6 +233,7 @@ export function CrmRivieraContacts({
     () => new Map(contacts.map((contact) => [contact.id, getContactQueue(contact, followUpIds.has(contact.id), queueTime)])),
     [contacts, followUpIds, queueTime],
   );
+  const archiveSuggestionsCount = activeContacts.filter((lead) => lead.archiveSuggestion).length;
   const sectors = useMemo(() => Array.from(new Set(activeContacts.map((lead) => lead.city).filter(Boolean))).sort(), [activeContacts]);
   const sources = useMemo(() => Array.from(new Set(activeContacts.map((lead) => lead.contactSource).filter(Boolean))).sort(), [activeContacts]);
   const pipelineByContact = useMemo(() => new Map(pipelineLeads.filter((item) => item.contactId).map((item) => [item.contactId!, item])), [pipelineLeads]);
@@ -253,6 +255,7 @@ export function CrmRivieraContacts({
           return (
             (!normalizedSearch || haystack.includes(normalizedSearch)) &&
             matchesStatus &&
+            (!archiveOnly || Boolean(lead.archiveSuggestion)) &&
             (roleFilter === "ALL" || lead.contactRole === roleFilter) &&
             (ownerFilter === "ALL" || (ownerFilter === "UNASSIGNED" ? !lead.assignedTo : lead.assignedTo === ownerFilter)) &&
             (sectorFilter === "ALL" || lead.city === sectorFilter) &&
@@ -262,10 +265,11 @@ export function CrmRivieraContacts({
         })
         .sort((first, second) => {
           if (sortByName) return first.name.localeCompare(second.name, "fr");
-          return (second.interestScore ?? 0) - (first.interestScore ?? 0)
+          const scoreDifference = (second.interestScore ?? 0) - (first.interestScore ?? 0);
+          return (archiveOnly ? -scoreDifference : scoreDifference)
             || Date.parse(second.createdAt) - Date.parse(first.createdAt);
         }),
-    [contacts, normalizedSearch, qualificationFilter, roleFilter, ownerFilter, sectorFilter, sourceFilter, budgetFilter, pipelineByContact, queues, sortByName]
+    [contacts, normalizedSearch, qualificationFilter, roleFilter, ownerFilter, sectorFilter, sourceFilter, budgetFilter, pipelineByContact, queues, sortByName, archiveOnly]
   );
 
   const selectedContact =
@@ -299,6 +303,7 @@ export function CrmRivieraContacts({
   }
 
   function selectFilter(filter: ContactFilter) {
+    setArchiveOnly(false);
     setQualificationFilter(filter);
     setPage(1);
     onSelectedContactChange(null);
@@ -457,6 +462,19 @@ export function CrmRivieraContacts({
               <Button type="button" variant="outline" className="h-10 rounded-lg" aria-expanded={advancedFiltersOpen} onClick={() => setAdvancedFiltersOpen((value) => !value)}>
                 <SlidersHorizontal className="size-4" /> Plus de filtres
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                aria-pressed={archiveOnly}
+                onClick={() => {
+                  setArchiveOnly(!archiveOnly);
+                  setQualificationFilter("ALL");
+                  setSortByName(false);
+                  setPage(1);
+                }}
+              >
+                Archivage à examiner ({archiveSuggestionsCount})
+              </Button>
               <Button type="button" variant="ghost" onClick={resetFilters}>Réinitialiser</Button>
             </div>
             <div className="flex items-center justify-between gap-3 sm:justify-end">
@@ -491,7 +509,7 @@ export function CrmRivieraContacts({
                 <Select value={bulkOwner} onValueChange={(value) => value && setBulkOwner(value)}><SelectTrigger className="h-9 w-[190px] bg-white" aria-label="Responsable groupé"><SelectValue>{bulkOwner === "UNASSIGNED" ? "Non attribué" : team.find(member => member.id === bulkOwner)?.fullName ?? team.find(member => member.id === bulkOwner)?.email ?? "Conseiller indisponible"}</SelectValue></SelectTrigger><SelectContent><SelectItem value="UNASSIGNED">Non attribué</SelectItem>{team.filter((member) => member.isActive).map((member) => <SelectItem key={member.id} value={member.id}>{member.fullName ?? member.email}</SelectItem>)}</SelectContent></Select>
                 <Button type="button" size="sm" variant="outline" disabled={bulkPending || !permissions.canAssign || !connected} onClick={() => void applyBulkOwner()}>Attribuer</Button>
                 <Button type="button" size="sm" variant="outline" disabled={!permissions.canExport} onClick={() => exportContacts(selectedContacts)}><Download className="size-4" /> Exporter</Button>
-                <Button type="button" size="sm" variant="outline" disabled={bulkPending || !permissions.canWrite || !connected} onClick={() => void archiveSelected()}><Archive className="size-4" /> {qualificationFilter === "ARCHIVED" ? "Restaurer" : "Archiver"}</Button>
+                <Button type="button" size="sm" variant="outline" disabled={archiveOnly || bulkPending || !permissions.canWrite || !connected} onClick={() => void archiveSelected()}><Archive className="size-4" /> {qualificationFilter === "ARCHIVED" ? "Restaurer" : "Archiver"}</Button>
                 <Button type="button" size="sm" variant="outline" disabled={bulkPending || !permissions.canDelete || !connected} className="text-[var(--crm-riviera-status-danger)]" onClick={() => void deleteSelected()}><Trash2 className="size-4" /> Supprimer</Button>
               </div>
             </div>
@@ -662,7 +680,7 @@ function QualificationPanel({
     return ok;
   }
   const [activeTab, setActiveTab] = useState<ContactDetailTab>("overview");
-  const [modal, setModalState] = useState<"actions" | "edit" | "interest" | "owner" | "duplicate" | "archive" | "delete" | null>(null);
+  const [modal, setModalState] = useState<"actions" | "edit" | "interest" | "owner" | "duplicate" | "archive" | "archive-suggestion" | "delete" | null>(null);
   const setModal: typeof setModalState = value => { setDraft({}); setModalState(value); };
   const [assignmentReason, setAssignmentReason] = useState("");
   const [deleteConfirmed, setDeleteConfirmed] = useState(false);
@@ -744,6 +762,17 @@ function QualificationPanel({
 
       <ContactWorkspaceStatus state={workspace} />
       {taskOpen && <ContactTaskDialog state={workspace} team={team.filter(member => member.isActive)} assignedTo={savedLead.assignedTo} canAssign={permissions.canAssign} onClose={() => setTaskOpen(false)} />}
+      {savedLead.archiveSuggestion && !savedLead.archived && (
+        <RivieraPanel className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <p className="font-semibold">Suggestion d’archivage</p>
+            <p className="text-sm text-[var(--crm-riviera-text-secondary)]">
+              {savedLead.archiveSuggestion === "CLOSED_PROJECT" ? "Projet déclaré clos." : "Deux relances ou plus sans réponse en 30 jours."}
+            </p>
+          </div>
+          {canWrite && <Button type="button" variant="outline" onClick={() => setModal("archive-suggestion")}>Examiner l’archivage</Button>}
+        </RivieraPanel>
+      )}
       {savedLead.archived && <div className="rounded-xl bg-[var(--crm-riviera-bg-accent)] p-4 text-sm">Contact archivé. <Button type="button" variant="outline" disabled={!permissions.canWrite || !connected || actionPending} onClick={async () => { setActionPending(true); const ok = await onPersist(savedLead, { archived: false }); setActionPending(false); if (ok) setActionFeedback("Contact restauré."); }}>Restaurer le contact</Button></div>}
       {feedback ? <p className="rounded-xl bg-[var(--crm-riviera-bg-accent)] p-3 text-sm text-[var(--crm-riviera-text-primary)]" aria-live="polite">{feedback}</p> : null}
 
@@ -812,7 +841,7 @@ function QualificationPanel({
         </div>
       ) : null}
 
-      {activeTab === "activities" && <ContactActivities state={workspace} canWrite={canWrite} />}
+      {activeTab === "activities" && <ContactActivities state={workspace} canWrite={canWrite} onExchangeRecorded={onProjectSaved} />}
       {(activeTab === "properties" || activeTab === "visits" || activeTab === "documents") && <ContactRelated state={workspace} tab={activeTab} contactId={lead.id} canWrite={canWrite} />}
 
       {actionFeedback ? <p role="status" className="rounded-xl bg-[var(--crm-riviera-bg-accent)] p-3 text-sm font-semibold">{actionFeedback}</p> : null}
@@ -912,6 +941,21 @@ function QualificationPanel({
               <Button type="button" variant="outline" className="h-auto min-h-11" onClick={() => setModal(null)}>Ignorer</Button>
               <Button type="button" className={cn(rivieraPrimaryButtonClass, "col-span-2 h-auto min-h-11 whitespace-normal py-2")} onClick={async () => { setActionPending(true); const result = await onContactAction("merge-contacts", lead, duplicateCandidate); setActionPending(false); setActionFeedback(result.message); if (result.ok) { setModal(null); workspace.reload(); } }} disabled={actionPending}>Fusionner les contacts</Button>
             </div>
+          </div>
+        </ContactModal>
+      ) : null}
+
+      {modal === "archive-suggestion" ? (
+        <ContactModal title="Confirmer l’archivage suggéré" feedback={feedback} onClose={() => setModal(null)}>
+          <div className="grid gap-4">
+            <p className="text-sm">La fiche et son historique seront conservés dans Archivés. Le CRM vérifie à nouveau les conditions à la confirmation.</p>
+            <ModalActions onCancel={() => setModal(null)} confirmLabel="Confirmer l’archivage" pending={actionPending} onConfirm={async () => {
+              setActionPending(true);
+              const confirmation = { archived: true, archiveSuggestionConfirmed: true };
+              const success = await onPersist(savedLead, confirmation);
+              setActionPending(false);
+              if (success) { setModal(null); onBack(); }
+            }} />
           </div>
         </ContactModal>
       ) : null}

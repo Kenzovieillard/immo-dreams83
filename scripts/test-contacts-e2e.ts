@@ -884,6 +884,44 @@ async function main() {
     );
     await api("/api/admin/leads", "PATCH", { table: "contacts", id: other, archived: false }, admin.cookie, 409);
     pass("Une fiche fusionnée ne peut pas être restaurée comme doublon actif");
+
+    const archiveId = await createContact(admin.cookie, "archivage-suggere", admin.id, "Autre");
+    const actionsPath = `/api/admin/contacts/${archiveId}/actions`;
+    const readSuggestion = async () => {
+      const payload = await api("/api/admin/leads", "GET", undefined, admin.cookie);
+      return (payload.contacts as { id: string; archive_suggestion?: string }[]).find((contact) => contact.id === archiveId)?.archive_suggestion;
+    };
+    await api(actionsPath, "POST", { action: "log-activity", kind: "CALL", description: "Premier appel", outcome: "NO_REPLY" }, admin.cookie);
+    assert.equal(await readSuggestion(), undefined);
+    await api(actionsPath, "POST", { action: "log-activity", kind: "EMAIL", description: "Deuxième relance", outcome: "NO_REPLY" }, admin.cookie);
+    assert.equal(await readSuggestion(), "NO_REPLY");
+    await api(actionsPath, "POST", { action: "log-activity", kind: "CALL", description: "Réponse du client", outcome: "REPLIED" }, admin.cookie);
+    assert.equal(await readSuggestion(), undefined);
+    await api("/api/admin/leads", "PATCH", { id: archiveId, table: "contacts", status: "LOST" }, admin.cookie);
+    assert.equal(await readSuggestion(), "CLOSED_PROJECT");
+    const activeDossier = await db.from("leads").insert({ contact_id: archiveId, assigned_to: admin.id, title: run + " dossier actif" }).select("id").single();
+    assert.ifError(activeDossier.error);
+    projectIds.push(activeDossier.data!.id);
+    assert.equal(await readSuggestion(), undefined);
+    assert.ifError((await db.from("leads").update({ archived: true }).eq("id", activeDossier.data!.id)).error);
+    const archiveTask = await api(actionsPath, "POST", {
+      action: "create-task", title: "Vérifier une demande", dueAt: new Date(Date.now() + 3600000).toISOString(), assignedTo: admin.id,
+    }, admin.cookie);
+    assert.equal(await readSuggestion(), undefined);
+    await api("/api/admin/leads", "PATCH", { id: archiveId, table: "contacts", archiveSuggestionConfirmed: true }, admin.cookie, 409);
+    await api(actionsPath, "POST", { action: "complete-task", taskId: archiveTask.id, completed: true }, admin.cookie);
+    assert.equal(await readSuggestion(), "CLOSED_PROJECT");
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(`${base}/admin?tab=contacts`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /^Archivage à examiner/ }).click();
+    await page.getByRole("button", { name: `${run} archivage-suggere`, exact: true }).click();
+    await page.getByText("Projet déclaré clos.", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Examiner l’archivage" }).click();
+    await page.getByRole("dialog", { name: "Confirmer l’archivage suggéré" }).getByRole("button", { name: "Confirmer l’archivage", exact: true }).click();
+    await page.getByRole("dialog", { name: "Confirmer l’archivage suggéré" }).waitFor({ state: "hidden" });
+    assert.equal((await db.from("contacts").select("archived").eq("id", archiveId).single()).data?.archived, true);
+    assert.equal((await db.from("audit_logs").select("id").eq("entity_id", archiveId).eq("action", "contact.archive.suggestion.confirmed").single()).error, null);
+    pass("Suggestion après deux relances, réponse reçue, blocage par dossier ou tâche et confirmation tracée");
   } catch (error) {
     failure = error;
     console.error(error instanceof Error ? error.message : "Recette échouée");

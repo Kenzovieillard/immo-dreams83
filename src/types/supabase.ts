@@ -3027,6 +3027,14 @@ export type Database = {
       }
     }
     Functions: {
+      contact_archive_suggestions: {
+        Args: { p_owner?: string | null; p_contact_id?: string | null };
+        Returns: { contact_id: string; reason: string }[];
+      };
+      confirm_contact_archive_suggestion: {
+        Args: { p_contact_id: string; p_actor_id: string };
+        Returns: Database["public"]["Tables"]["contacts"]["Row"][];
+      };
       refresh_contact_interest_score: {
         Args: {
           p_contact_id: string;

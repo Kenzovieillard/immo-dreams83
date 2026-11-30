@@ -170,7 +170,10 @@ export type NegotiationKpis = {
   totalVolume: number;
 };
 
+export type ContactArchiveSuggestion = "CLOSED_PROJECT" | "NO_REPLY";
+
 export type ContactLead = {
+  archive_suggestion?: ContactArchiveSuggestion;
   id: string;
   created_at: string;
   name: string;
@@ -219,6 +222,7 @@ export type ContactInterestInputs = {
 };
 
 export type AdminCrmLead = {
+  archiveSuggestion?: ContactArchiveSuggestion;
   id: string;
   kind: "contacts" | "estimations";
   createdAt: string;

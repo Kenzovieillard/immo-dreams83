@@ -33,6 +33,7 @@ const optionalText = z.string().max(4000).optional();
 const contactPatchShape = z.object({
   id: z.string().uuid(), table: z.enum(["contacts", "estimations"]),
   action: z.enum(["merge-contacts", "ignore-duplicate"]).optional(),
+  archiveSuggestionConfirmed: z.boolean().optional(),
   secondaryContactId: z.string().uuid().optional(), assignedTo: z.string().uuid().nullable().optional(),
   archived: z.boolean().optional(), activeProspect: z.boolean().optional(),
   notes: optionalText, assignmentReason: optionalText, name: optionalText, email: optionalText,
@@ -54,12 +55,15 @@ export async function GET() {
     return NextResponse.json({ success: false, message: "Supabase serveur n'est pas configure." }, { status: 503 });
   }
 
-  const [contacts, estimations, activities] = await Promise.all([
+  const [contacts, estimations, activities, suggestions] = await Promise.all([
     auth.session.profile.role === "AGENT"
       ? supabase.from("contacts").select("*").eq("assigned_to", auth.session.user.id).order("created_at", { ascending: false })
       : supabase.from("contacts").select("*").order("created_at", { ascending: false }),
     supabase.from("estimations").select("*").order("created_at", { ascending: false }),
     supabase.from("activities").select("*").order("created_at", { ascending: false }).limit(100),
+    supabase.rpc("contact_archive_suggestions", {
+      p_owner: auth.session.profile.role === "AGENT" ? auth.session.user.id : null,
+    }),
   ]);
   const error = contacts.error ?? estimations.error ?? activities.error;
   if (error) {
@@ -67,7 +71,10 @@ export async function GET() {
     return NextResponse.json({ success: false, message: "Les donnees CRM n'ont pas pu etre chargees." }, { status: 500 });
   }
 
-  return NextResponse.json({ success: true, contacts: contacts.data, estimations: estimations.data, activities: activities.data });
+  if (suggestions.error) console.error("[IMMO-DREAMS83] Archive suggestions unavailable", suggestions.error.code);
+  const reasons = new Map((suggestions.data ?? []).map((suggestion) => [suggestion.contact_id, suggestion.reason]));
+  const contactsWithSuggestions = contacts.data?.map((contact) => ({ ...contact, archive_suggestion: reasons.get(contact.id) }));
+  return NextResponse.json({ success: true, contacts: contactsWithSuggestions, estimations: estimations.data, activities: activities.data });
 }
 
 function validateManualContactPayload(payload: unknown) {
@@ -190,6 +197,7 @@ export async function PATCH(request: NextRequest) {
     status?: LeadStatus;
     notes?: string;
     archived?: boolean;
+    archiveSuggestionConfirmed?: boolean;
     contactRole?: ContactRole;
     qualificationStatus?: ContactQualificationStatus;
     activeProspect?: boolean;
@@ -250,6 +258,18 @@ export async function PATCH(request: NextRequest) {
   if (payload.table === "contacts") {
     const denied = await checkContactAccess(supabase, auth.session, payload.id);
     if (denied) return NextResponse.json({ success: false, message: denied.message }, { status: denied.status });
+    if (payload.archiveSuggestionConfirmed) {
+      const { data: lead, error } = await supabase.rpc("confirm_contact_archive_suggestion", {
+        p_contact_id: payload.id, p_actor_id: auth.session.user.id,
+      }).maybeSingle();
+      if (error) {
+        const forbidden = error.code === "42501";
+        if (!forbidden) console.error("[IMMO-DREAMS83] Suggested archive failed", error.code);
+        return NextResponse.json({ success: false, message: forbidden ? "Archivage non autorisé." : "Impossible d’archiver ce contact." }, { status: forbidden ? 403 : 500 });
+      }
+      if (!lead) return NextResponse.json({ success: false, message: "Cette fiche ne remplit plus les conditions d’archivage. Vérifiez son dossier et ses échanges." }, { status: 409 });
+      return NextResponse.json({ success: true, message: "Contact archivé.", lead });
+    }
     if (payload.interestScoreInputs) {
       const fieldErrors: FieldErrors = {};
       const signals = validateContactInterestInputs(payload.interestScoreInputs, fieldErrors);

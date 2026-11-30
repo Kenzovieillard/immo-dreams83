@@ -2031,6 +2031,7 @@ function normalizeContacts(items: ContactLead[]): AdminLead[] {
     companySiren: lead.company_siren ?? "",
     interestScore: lead.interest_score ?? null,
     interestScoreEstimated: lead.interest_score_basis != null,
+    archiveSuggestion: lead.archive_suggestion,
     interestScoreInputs: readContactInterestInputs(lead.interest_score_basis),
     estimatedBudget: lead.estimated_budget ?? null,
     priority: lead.priority ?? "normal",

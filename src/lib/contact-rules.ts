@@ -36,6 +36,9 @@ export const contactActionSchema = z.discriminatedUnion("action", [
     action: z.literal("log-activity"),
     kind: z.enum(["CALL", "EMAIL", "NOTE", "MEETING"]),
     description: z.string().trim().min(2).max(4000),
+    outcome: z.enum(["REPLIED", "NO_REPLY"]).optional(),
+  }).refine((action) => !action.outcome || ["CALL", "EMAIL"].includes(action.kind), {
+    message: "Le résultat concerne uniquement un appel ou un e-mail.",
   }),
 ]);
 export type ContactAction = z.infer<typeof contactActionSchema>;

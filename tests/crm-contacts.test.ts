@@ -302,3 +302,10 @@ test("les files commerciales distinguent la prochaine action du score", () => {
   assert.equal(getContactQueue({ ...fresh, qualificationStatus: "QUALIFIED" }, true, now), "FOLLOW_UP");
   assert.equal(getContactQueue({ ...fresh, archived: true }, true, now), "ARCHIVED");
 });
+
+test("les résultats de relance sont réservés aux appels et aux e-mails", () => {
+  const action = { action: "log-activity", kind: "CALL", description: "Tentative de relance" };
+  assert.equal(contactActionSchema.safeParse({ ...action, outcome: "NO_REPLY" }).success, true);
+  assert.equal(contactActionSchema.safeParse({ ...action, kind: "EMAIL", outcome: "REPLIED" }).success, true);
+  assert.equal(contactActionSchema.safeParse({ ...action, kind: "NOTE", outcome: "NO_REPLY" }).success, false);
+});
