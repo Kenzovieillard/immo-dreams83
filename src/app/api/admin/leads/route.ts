@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { validateContactCreationDetails, validateContactInterestInputs } from "@/lib/contact-creation";
+import { validateManualContactPayload, validateContactInterestInputs } from "@/lib/contact-creation";
 import { checkContactAccess } from "@/lib/contact-access";
+import { saveContactForm } from "@/lib/contact-form-update";
 import { requireAdminSession, writeAdminAuditLog } from "@/lib/admin-auth";
 import {
   contactQualificationStatusLabels,
@@ -15,8 +16,6 @@ import {
 } from "@/lib/crm";
 import {
   FieldErrors,
-  getStringField,
-  hasRequiredValue,
   isValidEmail,
 } from "@/lib/lead-validation";
 import { getSupabaseAdminClient } from "@/lib/supabase";
@@ -28,7 +27,6 @@ import type {
 } from "@/types/crm";
 import type { TablesUpdate } from "@/types/supabase";
 
-const requestTypes = ["Achat", "Vente", "Estimation", "Terrain", "Autre"] as const;
 const optionalText = z.string().max(4000).optional();
 const contactPatchShape = z.object({
   id: z.string().uuid(), table: z.enum(["contacts", "estimations"]),
@@ -77,38 +75,6 @@ export async function GET() {
   return NextResponse.json({ success: true, contacts: contactsWithSuggestions, estimations: estimations.data, activities: activities.data });
 }
 
-function validateManualContactPayload(payload: unknown) {
-  const firstName = getStringField(payload, "firstName");
-  const lastName = getStringField(payload, "lastName");
-  const fullName = `${firstName} ${lastName}`.trim();
-  const email = getStringField(payload, "email");
-  const phone = getStringField(payload, "phone");
-  const requestType = getStringField(payload, "requestType");
-  const city = getStringField(payload, "city");
-  const estimatedBudgetValue = getStringField(payload, "estimatedBudget");
-  const source = getStringField(payload, "source");
-  const assignedTo = getStringField(payload, "assignedTo");
-  const message = getStringField(payload, "message");
-  const fieldErrors: FieldErrors = {};
-
-  if (!hasRequiredValue(lastName)) fieldErrors.lastName = "Le nom est obligatoire.";
-  if (email && !isValidEmail(email)) fieldErrors.email = "L'email n'est pas valide.";
-  if (!hasRequiredValue(phone) || phone.replace(/\D/g, "").length < 8 || phone.length > 40) fieldErrors.phone = "Renseignez un numéro de téléphone valide.";
-  if (!requestTypes.includes(requestType as (typeof requestTypes)[number])) {
-    fieldErrors.requestType = "Le type de demande est obligatoire.";
-  }
-  const estimatedBudget = estimatedBudgetValue ? Number(estimatedBudgetValue) : null;
-  if (estimatedBudget != null && (!Number.isFinite(estimatedBudget) || estimatedBudget < 0)) {
-    fieldErrors.estimatedBudget = "Le budget estimé doit être positif.";
-  }
-
-  const details = validateContactCreationDetails(payload, requestType, city, estimatedBudget, fieldErrors);
-  const priority = getStringField(payload, "priority") || "normal";
-  if (!["low", "normal", "high", "urgent"].includes(priority)) fieldErrors.priority = "Choisissez une priorité valide.";
-
-  return { data: { fullName, email, phone, requestType, city, estimatedBudget, source, assignedTo, message, priority, ...details }, fieldErrors };
-}
-
 export async function POST(request: NextRequest) {
   const auth = await requireAdminSession("lead.write");
   if (auth.response) return auth.response;
@@ -140,6 +106,7 @@ export async function POST(request: NextRequest) {
   const { data: contact, error } = await supabase
     .rpc("create_manual_contact_with_search", { p_search: data.search, p_contact: {
       name: data.fullName,
+      first_name: data.firstName || null,
       email: data.email || `manual-${crypto.randomUUID()}@legacy.immo-dreams83.local`,
       phone: data.phone || null,
       request_type: data.requestType,
@@ -225,6 +192,7 @@ export async function PATCH(request: NextRequest) {
     city?: string;
     message?: string;
     contactSource?: string;
+    contactForm?: unknown;
   } | null;
 
   if (!payload?.id || !contactPatchShape.safeParse(payload).success || !payload.table || !["contacts", "estimations"].includes(payload.table)) {
@@ -258,6 +226,7 @@ export async function PATCH(request: NextRequest) {
   if (payload.table === "contacts") {
     const denied = await checkContactAccess(supabase, auth.session, payload.id);
     if (denied) return NextResponse.json({ success: false, message: denied.message }, { status: denied.status });
+    if ("contactForm" in payload) return saveContactForm(supabase, auth.session, payload.id, payload);
     if (payload.archiveSuggestionConfirmed) {
       const { data: lead, error } = await supabase.rpc("confirm_contact_archive_suggestion", {
         p_contact_id: payload.id, p_actor_id: auth.session.user.id,

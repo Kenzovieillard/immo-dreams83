@@ -14,6 +14,12 @@ Transformer les contacts importés ou entrants en prospects commerciaux exploita
 6. Pour un contact qualifié et actif, cliquer sur **Créer un prospect**.
 7. Le CRM crée le prospect dans le pipeline et ajoute une première tâche d'appel à échéance courte.
 
+## Création et modification
+
+Utilisez **Nouveau contact** pour créer une fiche et **Plus d’actions → Modifier la fiche** pour la mettre à jour. La modale conserve les filtres de la liste et demande confirmation avant d’abandonner une saisie. Dans le projet d’achat, elle édite la recherche active la plus récente. Les autres recherches et les choix supplémentaires de cette recherche restent dans le dossier. Pour les fiches historiques, le nom complet est présenté dans le champ **Nom** lorsque le prénom n’a pas été enregistré séparément.
+
+La migration `202612010001_update_contact_with_search.sql` ajoute la sauvegarde conjointe de la fiche et de sa recherche principale. Elle doit être appliquée avant de publier la nouvelle interface.
+
 ## Règles automatiques
 
 - Les rôles sont préremplis à partir du type de demande.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ContactPagination } from "./contact-pagination";
 import { getContactPagination, type ContactPageSize } from "@/lib/contact-pagination";
@@ -8,6 +8,8 @@ import type { AdminRole } from "@/types/admin";
 import { contactPermissions, contactsCsv, contactNeedsFollowUp, findContactDuplicate, getContactQueue, normalizeContactSearch } from "@/lib/contact-rules";
 import { statisticsHref } from "@/lib/statistics";
 import { completenessFields, type CompletenessField } from "@/lib/contact-completeness";
+import { EditContactDialog } from "./edit-contact-dialog";
+import type { ContactLead } from "@/types/crm";
 import { CommercialDialog } from "@/components/commercial/commercial-design-ui";
 import { ContactActivities, ContactProjects, ContactRelated, ContactTasks, ContactTaskDialog, ContactWorkspaceStatus, useContactWorkspace } from "./contact-workspace";
 import {
@@ -45,8 +47,8 @@ import {
   contactQualificationStatusLabels,
   contactRoleLabels,
   contactRoles,
-  contactSourceFromLabel,
   contactSourceLabel,
+  hasRealEmail,
   leadStatusLabels,
   leadStatuses,
   projectTypeLabel,
@@ -84,11 +86,6 @@ function qualificationTone(status: ContactQualificationStatus) {
   if (status === "TO_REVIEW") return "warning" as const;
   if (status === "NO_CONTACT" || status === "DUPLICATE") return "danger" as const;
   return "neutral" as const;
-}
-
-function hasRealEmail(email: string) {
-  const normalized = email.trim().toLowerCase();
-  return Boolean(normalized && !normalized.endsWith("@legacy.immo-dreams83.local"));
 }
 
 function hasRealPhone(phone: string) {
@@ -180,11 +177,13 @@ export function CrmRivieraContacts({
   initialQueue,
   initialOwner,
   initialMissing,
+  onFormSaved,
 }: {
   onDataChanged?: () => Promise<void> | void;
   initialQueue?: string;
   initialOwner?: string;
   initialMissing?: string;
+  onFormSaved: (contact: ContactLead) => void;
   userRole?: AdminRole;
   leads: AdminCrmLead[];
   setLeads: React.Dispatch<React.SetStateAction<AdminCrmLead[]>>;
@@ -627,6 +626,7 @@ export function CrmRivieraContacts({
             pendingId={pendingId}
             feedback={feedback}
             onBack={() => { onSelectedContactChange(null); void onDataChanged?.(); }}
+            onFormSaved={onFormSaved}
             onSaveQualification={onSaveQualification}
             onCreateProspect={onCreateProspect}
             onPersist={onPersist}
@@ -703,6 +703,7 @@ function QualificationPanel({
   feedback,
   onBack,
   onSaveQualification,
+  onFormSaved,
   onCreateProspect,
   onPersist: persistContact,
   onProjectSaved,
@@ -719,6 +720,7 @@ function QualificationPanel({
   onBack: () => void;
   userRole: AdminRole;
   onSaveQualification: (lead: AdminCrmLead) => Promise<void>;
+  onFormSaved: (contact: ContactLead) => void;
   onCreateProspect: (lead: AdminCrmLead) => Promise<void>;
   onPersist: (lead: AdminCrmLead, updates: Partial<AdminCrmLead>) => Promise<boolean>;
   onOpenPipeline: () => void;
@@ -741,6 +743,7 @@ function QualificationPanel({
   const permissions = contactPermissions(userRole);
   const canWrite = permissions.canWrite && connected && !savedLead.archived;
   const workspace = useContactWorkspace(savedLead.id, connected);
+  const actionsButton = useRef<HTMLButtonElement>(null);
   const [taskOpen, setTaskOpen] = useState(false);
   async function onPersist(contact: AdminCrmLead, updates: Partial<AdminCrmLead>) {
     const ok = await persistContact(contact, updates);
@@ -804,7 +807,7 @@ function QualificationPanel({
             {emailValid ? <a href={`mailto:${lead.email}`} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--crm-riviera-border-default)] px-4 text-sm font-semibold text-[var(--crm-riviera-text-primary)]"><Mail className="size-4" />Email</a> : null}
             <Button type="button" className={rivieraPrimaryButtonClass} disabled={!canWrite} onClick={() => setTaskOpen(true)}><Plus className="size-4" />Créer une tâche</Button>
             {lead.pipelineLeadId ? <Link href={`/commercial/pipeline?dossier=${lead.pipelineLeadId}`} className="inline-flex min-h-10 items-center rounded-xl border px-4 text-sm font-semibold">Ouvrir le dossier</Link> : <Button type="button" variant="outline" onClick={() => void onCreateProspect(lead)} disabled={!canWrite || !readyForPipeline || pendingId === `pipeline-${lead.id}`}><Target className="size-4" />Créer un prospect</Button>}
-            <button type="button" aria-label="Plus d'actions" onClick={() => setModal("actions")} className="grid size-10 place-items-center rounded-xl border border-[var(--crm-riviera-border-default)]"><MoreHorizontal className="size-5" /></button>
+            <button type="button" ref={actionsButton} aria-label="Plus d'actions" onClick={() => setModal("actions")} className="grid size-10 place-items-center rounded-xl border border-[var(--crm-riviera-border-default)]"><MoreHorizontal className="size-5" /></button>
           </div>
         </div>
         <div className="flex gap-6 overflow-x-auto border-t border-[var(--crm-riviera-border-default)] pt-1" role="tablist" aria-label="Sections de la fiche contact">
@@ -946,46 +949,11 @@ function QualificationPanel({
       ) : null}
 
       {modal === "edit" ? (
-        <ContactModal feedback={actionFeedback || feedback} title="Modifier le contact" wide onClose={() => setModal(null)}>
-          <div className="grid gap-5">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-2 sm:col-span-2"><Label htmlFor="edit-contact-name">Nom complet</Label><Input id="edit-contact-name" value={lead.name} onChange={(event) => onUpdate({ name: event.target.value })} /></div>
-              <div className="grid gap-2"><Label htmlFor="edit-contact-phone">Téléphone</Label><Input id="edit-contact-phone" value={lead.phone} onChange={(event) => onUpdate({ phone: event.target.value })} /></div>
-              <div className="grid gap-2"><Label htmlFor="edit-contact-email">Email</Label><Input id="edit-contact-email" type="email" value={hasRealEmail(lead.email) ? lead.email : ""} onChange={(event) => onUpdate({ email: event.target.value })} /></div>
-              <div className="grid gap-2"><Label>Type de projet</Label><select aria-label="Type de projet" className="min-h-11 rounded-lg border px-3" value={lead.category} onChange={event => onUpdate({ category: event.target.value })}>{["Achat", "Vente", "Estimation", "Terrain", "Autre"].map(value => <option key={value} value={value}>{value}</option>)}</select></div>
-              <div className="grid gap-2"><Label htmlFor="edit-contact-city">Secteur</Label><Input id="edit-contact-city" value={lead.city} onChange={(event) => onUpdate({ city: event.target.value })} /></div>
-              <div className="grid gap-2"><Label htmlFor="edit-contact-budget">Budget estimé</Label><Input id="edit-contact-budget" type="number" min="0" step="1000" value={lead.estimatedBudget ?? ""} onChange={(event) => onUpdate({ estimatedBudget: event.target.value ? Number(event.target.value) : null })} /></div>
-              <div className="grid gap-2"><Label>Priorité</Label><select aria-label="Priorité du contact" className="min-h-11 rounded-lg border px-3" value={lead.priority} onChange={event => onUpdate({ priority: event.target.value as AdminCrmLead["priority"] })}>{[["low", "Basse"], ["normal", "Normale"], ["high", "Haute"], ["urgent", "Urgente"]].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></div>
-              {([["address", "Numéro et rue"], ["postalCode", "Code postal de l’adresse"], ["addressCity", "Commune de l’adresse"], ["contactPreference", "Préférence de contact"], ["personalSituation", "Situation personnelle"], ["profession", "Profession"]] as const).map(([field, label]) => <div key={field} className="grid gap-2"><Label htmlFor={`edit-contact-${field}`}>{label}</Label><Input id={`edit-contact-${field}`} maxLength={250} value={lead[field] ?? ""} onChange={event => onUpdate({ [field]: event.target.value })} /></div>)}
-              <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2">
-                <input
-                  type="checkbox"
-                  checked={lead.residesAtContactAddress === true}
-                  onChange={(event) => onUpdate({ residesAtContactAddress: event.target.checked })}
-                />
-                La résidence actuelle est à cette adresse
-              </label>
-              {lead.residesAtContactAddress !== true && (
-                <div className="grid gap-2">
-                  <Label htmlFor="edit-contact-residence">Adresse de résidence actuelle</Label>
-                  <Input id="edit-contact-residence" maxLength={250} value={lead.currentResidence} onChange={(event) => onUpdate({ currentResidence: event.target.value })} />
-                </div>
-              )}
-              <div className="grid gap-2">
-                <Label htmlFor="edit-contact-contactSource">Source</Label>
-                <Input
-                  id="edit-contact-contactSource"
-                  maxLength={250}
-                  value={contactSourceLabel(lead.contactSource)}
-                  onChange={(event) => onUpdate({ contactSource: contactSourceFromLabel(event.target.value) })}
-                />
-              </div>
-              <div className="grid gap-2"><Label htmlFor="edit-contact-score">Score d’intérêt (%)</Label><Input id="edit-contact-score" type="number" min="0" max="100" value={lead.interestScore ?? ""} onChange={event => onUpdate({ interestScore: event.target.value === "" ? null : Number(event.target.value) })} /></div>
-              <div className="grid gap-2 sm:col-span-2"><Label htmlFor="edit-contact-message">Description du projet</Label><Textarea id="edit-contact-message" className="min-h-28" value={lead.message} onChange={(event) => onUpdate({ message: event.target.value })} /></div>
-            </div>
-            <ModalActions onCancel={() => setModal(null)} confirmLabel="Enregistrer" pending={actionPending} onConfirm={async () => { setActionPending(true); const success = await onPersist(lead, { name: lead.name, email: lead.email, phone: lead.phone, category: lead.category, city: lead.city, message: lead.message, estimatedBudget: lead.estimatedBudget, priority: lead.priority, address: lead.address, addressCity: lead.addressCity, postalCode: lead.postalCode, contactPreference: lead.contactPreference, personalSituation: lead.personalSituation, profession: lead.profession, currentResidence: lead.currentResidence, residesAtContactAddress: lead.residesAtContactAddress, contactSource: lead.contactSource, ...(lead.interestScore !== savedLead.interestScore ? { interestScore: lead.interestScore } : {}) }); setActionPending(false); if (success) { setActionFeedback("Fiche contact mise à jour."); setModal(null); } }} />
-          </div>
-        </ContactModal>
+        <EditContactDialog id={savedLead.id} connected={connected} team={team} canAssign={permissions.canAssign}
+          returnFocusTo={actionsButton}
+          onClose={() => setModal(null)}
+          onSaved={(contact) => { onFormSaved(contact); setActionFeedback("Fiche contact mise à jour."); workspace.reload(); }}
+        />
       ) : null}
 
       {modal === "owner" ? (

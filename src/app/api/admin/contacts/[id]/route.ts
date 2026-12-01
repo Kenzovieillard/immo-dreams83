@@ -6,7 +6,7 @@ import { getSupabaseAdminClient } from "@/lib/supabase";
 import type { ContactWorkspace } from "@/types/contact-workspace";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const auth = await requireAdminSession("crm.read");
@@ -30,6 +30,22 @@ export async function GET(
       { status: denied.status },
     );
   try {
+    let searchQuery = client
+      .from("buyer_searches")
+      .select("id,status,property_types,cities,postal_code,min_budget,max_budget,min_surface,min_rooms,land_buildable,land_serviced")
+      .eq("contact_id", id);
+    if (auth.session.profile.role === "AGENT")
+      searchQuery = searchQuery.eq("assigned_to", auth.session.user.id);
+    if (request.nextUrl.searchParams.get("form") === "1") {
+      const [contact, searches] = await Promise.all([
+        client.from("contacts").select("*").eq("id", id).single(),
+        searchQuery.eq("status", "active").order("updated_at", { ascending: false }).order("id").limit(1),
+      ]);
+      if (contact.error || searches.error) throw contact.error ?? searches.error;
+      return NextResponse.json({ success: true, contact: contact.data, searches: searches.data }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     let leadQuery = client
       .from("leads")
       .select(
@@ -64,21 +80,14 @@ export async function GET(
       visitQuery = visitQuery.eq("assigned_to", auth.session.user.id);
       offerQuery = offerQuery.eq("assigned_to", auth.session.user.id);
     }
-    const [tasks, visits, offers] = await Promise.all([
+    const [tasks, visits, offers, searches] = await Promise.all([
       taskQuery.limit(200),
       visitQuery.limit(200),
       offerQuery.limit(200),
+      searchQuery.order("created_at", { ascending: false }).limit(200),
     ]);
-    for (const result of [tasks, visits, offers])
+    for (const result of [tasks, visits, offers, searches])
       if (result.error) throw result.error;
-    let searchQuery = client
-      .from("buyer_searches")
-      .select("id,property_types,cities,postal_code,min_budget,max_budget,min_surface,min_rooms,land_buildable,land_serviced")
-      .eq("contact_id", id);
-    if (auth.session.profile.role === "AGENT")
-      searchQuery = searchQuery.eq("assigned_to", auth.session.user.id);
-    const searches = await searchQuery.order("created_at", { ascending: false }).limit(200);
-    if (searches.error) throw searches.error;
     const matches = searches.data?.length
       ? await client
           .from("match_suggestions")

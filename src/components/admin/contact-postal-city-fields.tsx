@@ -13,12 +13,13 @@ type Props = {
   cityLabel: string;
   postalError?: string;
   cityError?: string;
+  autofill?: boolean;
   onPostalCodeChange: (value: string) => void;
   onCityChange: (value: string) => void;
 };
 
 export function ContactPostalCityFields({
-  id, postalCode, city, postalLabel, cityLabel, postalError, cityError, onPostalCodeChange, onCityChange,
+  id, postalCode, city, postalLabel, cityLabel, postalError, cityError, onPostalCodeChange, onCityChange, autofill = true,
 }: Props) {
   const code = postalCode.trim();
   const validCode = isMapPostalCode(code);
@@ -26,7 +27,7 @@ export function ContactPostalCityFields({
   const suggestedCity = useRef<string | null>(null);
   const cities = lookup?.code === code ? lookup.cities : undefined;
   const fillCity = useEffectEvent((name: string) => {
-    if (city.trim()) return;
+    if (!autofill || city.trim()) return;
     suggestedCity.current = name;
     onCityChange(name);
   });

@@ -578,8 +578,15 @@ async function main() {
     await page
       .getByRole("button", { name: "Modifier la fiche", exact: true })
       .click();
-    await page.locator("#edit-contact-name").fill("Brouillon annulé");
+    const editableName = page.getByRole("dialog").getByRole("textbox", { name: "Nom *", exact: true });
+    await editableName.fill("Brouillon annulé");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Continuer la saisie", exact: true }).click();
+    assert.equal(await editableName.inputValue(), "Brouillon annulé");
     await page.getByRole("button", { name: "Annuler", exact: true }).click();
+    await page.getByRole("button", { name: "Abandonner", exact: true }).click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Plus d'actions");
     await page
       .getByRole("heading", { name: `${run} principal`, exact: true })
       .waitFor();
@@ -593,10 +600,10 @@ async function main() {
     await page
       .getByRole("button", { name: "Modifier la fiche", exact: true })
       .click();
-    await page.locator("#edit-contact-profession").fill("Architecte confirmé");
+    await page.locator("#contact-profession").fill("Architecte confirmé");
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: "Enregistrer", exact: true })
+      .getByRole("button", { name: "Enregistrer les modifications", exact: true })
       .click();
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     assert.equal(
@@ -743,9 +750,50 @@ async function main() {
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     assert.equal((await db.from("leads").select("budget_max").eq("id", prospect.leadId).single()).data?.budget_max, 490000);
     await page.goto(`${base}/admin?tab=contacts`, { waitUntil: "domcontentloaded" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const contactSearch = page.getByRole("textbox", { name: "Rechercher un contact" });
+    await contactSearch.fill(run);
     await page.getByRole("button", { name: "Nouveau contact", exact: true }).click();
-    await page.locator("#contact-first-name").fill(run);
-    await page.locator("#contact-last-name").fill("UI");
+    const contactDialog = page.getByRole("dialog", { name: "Créer un nouveau contact" });
+    await contactDialog.waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "contact-firstName");
+    const closeForm = contactDialog.getByRole("button", { name: "Fermer le formulaire" });
+    await closeForm.focus();
+    await page.keyboard.press("Shift+Tab");
+    assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ""), /Enregistrer/);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Fermer le formulaire");
+    for (const [width, height] of [[1920,1080],[1440,900],[1366,768],[1280,720],[1024,768],[768,1024],[390,844],[320,568],[720,450]]) {
+      await page.setViewportSize({ width, height });
+      const layout = await contactDialog.evaluate((element) => {
+        const dialog = element.getBoundingClientRect();
+        const body = element.querySelector<HTMLElement>("form > div")!;
+        const footer = element.querySelector("footer")!.getBoundingClientRect();
+        const [cancel, save] = [...element.querySelectorAll("footer button")].map((button) => button.getBoundingClientRect());
+        return { width: dialog.width, height: dialog.height, bottom: footer.bottom, bodyHeight: body.clientHeight, overflow: body.scrollWidth > body.clientWidth, cancelWidth: cancel.width, saveWidth: save.width, actionsWidth: save.right - cancel.left };
+      });
+      const expectedWidth = width < 640 ? width : Math.min(width - 64, 1120);
+      const expectedHeight = height < 601 && width >= 640 ? height - 32 : width < 640 ? height : Math.min(height - 64, 836);
+      assert.equal(layout.width, expectedWidth, width + " px");
+      assert.equal(layout.height, expectedHeight, height + " px");
+      assert(layout.bottom <= height && layout.bodyHeight > 0 && !layout.overflow);
+      if (width < 640) {
+        assert.equal(layout.cancelWidth, layout.saveWidth);
+        assert.equal(layout.actionsWidth, width - 32);
+      }
+      if (width === 1440 || width === 390) await contactDialog.screenshot({ path: join(reportDir, "modale-contact-" + width + ".png") });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.mouse.click(10, 10);
+    assert(await contactDialog.isVisible());
+    await page.getByRole("button", { name: "Enregistrer le contact", exact: true }).click();
+    await page.waitForFunction(() => document.activeElement?.id === "contact-lastName");
+    await page.locator("#contact-firstName").fill(run);
+    await page.locator("#contact-lastName").fill("UI");
+    await page.locator("#contact-email").fill("courriel-invalide");
+    await page.getByRole("button", { name: "Enregistrer le contact", exact: true }).click();
+    await page.waitForFunction(() => document.activeElement?.id === "contact-email");
+    await page.locator("#contact-email").clear();
     await page.locator("#contact-phone").fill("123");
     await page.locator("#contact-address-postal").fill("83000");
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>("#contact-address-city")?.value === "Toulon");
@@ -753,12 +801,15 @@ async function main() {
     assert.equal(await page.locator("#contact-currentResidence").count(), 0);
     await page.getByRole("checkbox", { name: "La résidence actuelle est à cette adresse" }).uncheck();
     await page.locator("#contact-currentResidence").fill("15 rue de la République, La Garde");
-    await page.locator("#contact-postal").fill("83210");
-    await page.locator('#contact-cities option[value="Solliès-Pont"]').waitFor({ state: "attached" });
-    assert.equal(await page.locator("#contact-city").inputValue(), "");
-    await page.locator("#contact-city").fill("Solliès-Pont");
+    await page.locator("#contact-search-postal").fill("83210");
+    await page.locator('#contact-search-cities option[value="Solliès-Pont"]').waitFor({ state: "attached" });
+    assert.equal(await page.locator("#contact-search-city").inputValue(), "");
+    await page.locator("#contact-search-city").fill("Solliès-Pont");
     await page.locator("#contact-minBudget").fill("300500.25");
-    await page.locator("#contact-budget").fill("450500.25");
+    await page.locator("#contact-estimatedBudget").fill("250000");
+    await page.getByRole("button", { name: "Enregistrer le contact", exact: true }).click();
+    await page.getByText("Le budget minimal doit être inférieur ou égal au budget maximal.", { exact: true }).waitFor();
+    await page.locator("#contact-estimatedBudget").fill("450500.25");
     await page.getByRole("checkbox", { name: "Achat en société" }).check();
     await page.locator("#contact-companyName").fill(`${run} SCI`);
     await page.locator("#contact-companySiren").fill("123 456 789");
@@ -766,14 +817,25 @@ async function main() {
     await page.locator("#contact-projectState").selectOption("paused");
     assert.equal(await page.locator("#contact-projectStage option").count(), 9);
     assert.equal(await page.locator("#contact-projectTimeline option").count(), 9);
-    assert.equal(await page.locator("#crm-create-contact-form output").textContent(), "30 / 100");
+    assert.match((await contactDialog.locator("output").textContent()) ?? "", /30\s*\/ 100/);
     await page.getByRole("button", { name: "Enregistrer le contact", exact: true }).click();
     await page.getByText("Renseignez un numéro de téléphone valide.", { exact: true }).waitFor();
     assert.equal(await page.locator("#contact-phone").getAttribute("aria-invalid"), "true");
-    assert.equal(await page.locator("#contact-budget").inputValue(), "450500.25");
+    assert.equal(await page.locator("#contact-estimatedBudget").inputValue(), "450500.25");
     await page.locator("#contact-phone").fill("0600000012");
+    await page.route("**/api/admin/leads", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fulfill({ status: 503, json: { message: "Enregistrement temporairement indisponible." } });
+    });
     await page.getByRole("button", { name: "Enregistrer le contact", exact: true }).click();
-    await page.getByRole("heading", { name: `${run} UI`, exact: true }).waitFor();
+    await page.getByRole("alert").getByText("Enregistrement temporairement indisponible.").waitFor();
+    assert.equal(await page.locator("#contact-estimatedBudget").inputValue(), "450500.25");
+    await page.unroute("**/api/admin/leads");
+    await page.getByRole("button", { name: "Enregistrer le contact", exact: true }).click();
+    await contactDialog.waitFor({ state: "hidden" });
+    assert.equal(await contactSearch.inputValue(), run);
+    await page.getByRole("button", { name: `${run} UI`, exact: true }).waitFor();
+    pass("Modale de création : huit fenêtres et largeur réduite de moitié, focus, filtres, erreurs et nouvel essai");
     const uiContact = await db.from("contacts").select("id,address_city,resides_at_contact_address,current_residence,company_name,company_siren,estimated_budget,interest_score,message").eq("name", `${run} UI`).single();
     assert.ifError(uiContact.error);
     contacts.push(uiContact.data!.id);
@@ -820,6 +882,48 @@ async function main() {
     await page.getByText("40%", { exact: true }).waitFor();
     assert.deepEqual(await readScore(), beforeLeave);
     pass("Recalcul automatique avec pénalité après mise à jour et fiche inchangée après sortie sans modification");
+    const searchWithChoices = await db.from("buyer_searches").update({ cities: ["Solliès-Pont", "Hyères"] })
+      .eq("contact_id", uiContact.data!.id).select("id").single();
+    assert.ifError(searchWithChoices.error);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const formPath = "**/api/admin/contacts/" + uiContact.data!.id + "?form=1";
+    await page.route(formPath, async (route) => {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      await route.fulfill({ status: 503, json: { message: "Chargement temporairement indisponible." } });
+    });
+    await page.getByRole("button", { name: "Plus d'actions" }).click();
+    await page.getByRole("button", { name: "Modifier la fiche", exact: true }).click();
+    await page.getByText("Chargement de la fiche…", { exact: true }).waitFor();
+    await page.getByText("Chargement temporairement indisponible.", { exact: true }).waitFor();
+    await page.unroute(formPath);
+    await page.getByRole("button", { name: "Réessayer", exact: true }).click();
+    const editDialog = page.getByRole("dialog", { name: "Modifier la fiche de " + run + " UI" });
+    await editDialog.waitFor();
+    assert.equal(await editDialog.locator("#contact-firstName").inputValue(), run);
+    assert.equal(await editDialog.locator("#contact-lastName").inputValue(), "UI");
+    assert.equal(await editDialog.locator("#contact-minBudget").inputValue(), "300500.25");
+    assert.equal(await editDialog.locator("#contact-companyName").inputValue(), run + " SCI");
+    await editDialog.getByRole("button", { name: "Projet", exact: true }).click();
+    await editDialog.locator("#contact-search-city").fill("Toulon");
+    await editDialog.locator("#contact-minBudget").fill("320000");
+    await page.setViewportSize({ width: 390, height: 430 });
+    await page.waitForFunction(() => {
+      const field = document.activeElement;
+      const body = document.querySelector("dialog[open] form > div");
+      if (field?.id !== "contact-minBudget" || !body) return false;
+      const active = field.getBoundingClientRect();
+      const area = body.getBoundingClientRect();
+      return active.top >= area.top && active.bottom <= area.bottom;
+    });
+    await editDialog.locator("#contact-projectState").selectOption("paused");
+    await editDialog.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await editDialog.waitFor({ state: "hidden" });
+    const persistedSearch = await db.from("buyer_searches").select("id,min_budget,max_budget,cities").eq("id", searchWithChoices.data!.id).single();
+    assert.ifError(persistedSearch.error);
+    assert.deepEqual(persistedSearch.data, { id: searchWithChoices.data!.id, min_budget: 320000, max_budget: 450500.25, cities: ["Toulon", "Hyères"] });
+    assert.equal((await readScore())?.interest_score, 15);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    pass("Modale de modification mobile : chargement, nouvel essai, zone réduite, sauvegarde et conservation des communes");
     const normalized = await db
       .from("contacts")
       .select("normalized_email,normalized_phone")

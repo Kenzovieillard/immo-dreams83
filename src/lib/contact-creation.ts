@@ -1,5 +1,5 @@
 import { propertyTypeLabels, type PropertyType } from "@/data/properties";
-import { getStringField, type FieldErrors } from "@/lib/lead-validation";
+import { getStringField, hasRequiredValue, isValidEmail, type FieldErrors } from "@/lib/lead-validation";
 import { isMapPostalCode } from "@/lib/property-communes";
 import type { Tables } from "@/types/supabase";
 import type { ContactInterestInputs } from "@/types/crm";
@@ -203,4 +203,110 @@ function parseLandPreference(value: string) {
   if (value === "required") return true;
   if (value === "excluded") return false;
   return null;
+}
+
+export const contactRequestTypes = ["Achat", "Vente", "Estimation", "Terrain", "Autre"] as const;
+
+export type ContactFormState = {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  requestType: string;
+  city: string;
+  estimatedBudget: string;
+  source: string;
+  assignedTo: string;
+  message: string;
+  address: string;
+  postalCode: string;
+  addressCity: string;
+  contactPreference: string;
+  personalSituation: string;
+  profession: string;
+  currentResidence: string;
+  residenceAddress: "same" | "different" | "";
+  searchPostalCode: string;
+  minBudget: string;
+  purchaseMode: "personal" | "company";
+  companyName: string;
+  companySiren: string;
+  priority: string;
+  propertyType: string;
+  minSurface: string;
+  minRooms: string;
+  constructibility: string;
+  servicing: string;
+  projectStage: string;
+  projectTimeline: string;
+  projectState: string;
+  projectBlocker: string;
+};
+
+export const emptyContactForm: ContactFormState = {
+  firstName: "",
+  lastName: "",
+  email: "",
+  phone: "",
+  requestType: "Achat",
+  city: "",
+  estimatedBudget: "",
+  source: "AGENCY",
+  assignedTo: "UNASSIGNED",
+  message: "",
+  address: "",
+  postalCode: "",
+  addressCity: "",
+  contactPreference: "",
+  personalSituation: "",
+  profession: "",
+  currentResidence: "",
+  residenceAddress: "same",
+  searchPostalCode: "",
+  minBudget: "",
+  purchaseMode: "personal",
+  companyName: "",
+  companySiren: "",
+  priority: "normal",
+  propertyType: "",
+  minSurface: "",
+  minRooms: "",
+  constructibility: "",
+  servicing: "",
+  projectStage: "",
+  projectTimeline: "",
+  projectState: "",
+  projectBlocker: "",
+};
+
+export function validateManualContactPayload(payload: unknown, existingRequestType?: string) {
+  const firstName = getStringField(payload, "firstName");
+  const lastName = getStringField(payload, "lastName");
+  const fullName = `${firstName} ${lastName}`.trim();
+  const email = getStringField(payload, "email");
+  const phone = getStringField(payload, "phone");
+  const requestType = getStringField(payload, "requestType");
+  const city = getStringField(payload, "city");
+  const estimatedBudgetValue = getStringField(payload, "estimatedBudget");
+  const source = getStringField(payload, "source");
+  const assignedTo = getStringField(payload, "assignedTo");
+  const message = getStringField(payload, "message");
+  const fieldErrors: FieldErrors = {};
+
+  if (!hasRequiredValue(lastName)) fieldErrors.lastName = "Le nom est obligatoire.";
+  if (email && !isValidEmail(email)) fieldErrors.email = "L'email n'est pas valide.";
+  if (!hasRequiredValue(phone) || phone.replace(/\D/g, "").length < 8 || phone.length > 40) fieldErrors.phone = "Renseignez un numéro de téléphone valide.";
+  if (!contactRequestTypes.some((type) => type === requestType) && requestType !== existingRequestType) {
+    fieldErrors.requestType = "Le type de demande est obligatoire.";
+  }
+  const estimatedBudget = estimatedBudgetValue ? Number(estimatedBudgetValue) : null;
+  if (estimatedBudget != null && (!Number.isFinite(estimatedBudget) || estimatedBudget < 0)) {
+    fieldErrors.estimatedBudget = "Le budget estimé doit être positif.";
+  }
+
+  const details = validateContactCreationDetails(payload, requestType, city, estimatedBudget, fieldErrors);
+  const priority = getStringField(payload, "priority") || "normal";
+  if (!["low", "normal", "high", "urgent"].includes(priority)) fieldErrors.priority = "Choisissez une priorité valide.";
+
+  return { data: { firstName, fullName, email, phone, requestType, city, estimatedBudget, source, assignedTo, message, priority, ...details }, fieldErrors };
 }

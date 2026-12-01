@@ -177,6 +177,8 @@ export type ContactLead = {
   id: string;
   created_at: string;
   name: string;
+  first_name?: string | null;
+  updated_at?: string;
   email: string;
   phone: string | null;
   request_type: string;

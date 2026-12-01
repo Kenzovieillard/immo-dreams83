@@ -443,6 +443,7 @@ export type Database = {
           dedupe_status: string
           email: string
           estimated_budget: number | null
+          first_name: string | null
           id: string
           interest_score_basis: Json | null
           address_city: string | null
@@ -485,6 +486,7 @@ export type Database = {
           dedupe_status?: string
           email: string
           estimated_budget?: number | null
+          first_name?: string | null
           id?: string
           interest_score_basis?: Json | null
           address_city?: string | null
@@ -527,6 +529,7 @@ export type Database = {
           dedupe_status?: string
           email?: string
           estimated_budget?: number | null
+          first_name?: string | null
           id?: string
           interest_score_basis?: Json | null
           address_city?: string | null
@@ -3048,6 +3051,10 @@ export type Database = {
       };
       create_manual_contact_with_search: {
         Args: { p_contact: Json; p_search: Json };
+        Returns: Database["public"]["Tables"]["contacts"]["Row"][];
+      };
+      update_contact_with_search: {
+        Args: { p_id: string; p_contact: Json; p_search: Json; p_search_id: string | null; p_signals: Json; p_agent_owner: string | null };
         Returns: Database["public"]["Tables"]["contacts"]["Row"][];
       };
       save_crm_agency: { Args: { p_actor: string; p_information: Json; p_expected: string | null }; Returns: string }

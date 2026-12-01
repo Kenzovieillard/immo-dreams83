@@ -199,6 +199,11 @@ export function deriveContactRole(requestType: string): ContactRole {
   return "UNKNOWN";
 }
 
+export function hasRealEmail(email: string) {
+  const normalized = email.trim().toLowerCase();
+  return Boolean(normalized && !normalized.endsWith("@legacy.immo-dreams83.local"));
+}
+
 export function hasUsableContactMethod(email: string | null | undefined, phone: string | null | undefined) {
   const normalizedEmail = email?.trim().toLowerCase() ?? "";
   const normalizedPhone = phone?.replace(/\D/g, "") ?? "";
