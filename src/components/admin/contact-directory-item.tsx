@@ -1,5 +1,6 @@
 "use client";
 
+import type { MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { contactRoleLabels, contactQualificationStatusLabels, hasRealEmail, projectTypeLabel } from "@/lib/crm";
 import { isValidEmail } from "@/lib/lead-validation";
@@ -54,6 +55,14 @@ type Props = {
   onToggle: () => void;
   onOpen: (id: string, action?: ContactDirectoryAction) => void;
 };
+
+function openFromContactSurface(event: MouseEvent<HTMLElement>, { lead, onOpen }: Pick<Props, "lead" | "onOpen">) {
+  const { target, currentTarget } = event;
+  if (event.defaultPrevented || !(target instanceof Element) || target.closest("a, button, input, label")) return;
+  const selection = window.getSelection();
+  if (selection?.type === "Range" && currentTarget.contains(selection.anchorNode)) return;
+  onOpen(lead.id);
+}
 
 function presentation({ lead, owner, project, task, followUp, canAssign }: Props) {
   const status = lead.qualificationStatus ?? "TO_REVIEW";
@@ -118,7 +127,7 @@ function NextAction({ item, props }: { item: ReturnType<typeof presentation>; pr
 export function ContactTableRow(props: Props) {
   const item = presentation(props);
   const { lead } = props;
-  return <tr className="text-[13px] hover:bg-[var(--crm-riviera-bg-canvas)]">
+  return <tr className="cursor-pointer text-[13px] hover:bg-[var(--crm-riviera-bg-canvas)]" onClick={(event) => openFromContactSurface(event, props)}>
     <td className="pl-2"><Selection {...props} /></td>
     <td className="px-2 py-2"><ContactIdentity {...props} /></td>
     <td className="px-2 py-2"><strong className="text-sm">{item.budget}</strong><p className={muted}>{item.project}</p></td>
@@ -131,7 +140,8 @@ export function ContactTableRow(props: Props) {
 
 export function ContactCard(props: Props) {
   const item = presentation(props);
-  return <RivieraPanel as="article" className="flex min-w-0 flex-col gap-5 p-4 shadow-none md:min-h-[328px] md:p-5">
+  return <RivieraPanel as="article" className="flex min-w-0 cursor-pointer flex-col gap-5 p-4 shadow-none hover:border-[var(--crm-riviera-bg-action)] md:min-h-[328px] md:p-5"
+    onClick={(event) => openFromContactSurface(event, props)}>
     <div className="flex min-w-0 items-start justify-between gap-2">
       <ContactIdentity {...props} card />
       <Selection {...props} />

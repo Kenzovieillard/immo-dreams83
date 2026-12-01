@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { CrmDailyPriorityTone } from "@/lib/crm-dashboard";
@@ -46,13 +46,16 @@ export function RivieraPanel({
   children,
   className,
   as: Component = "section",
+  onClick,
 }: {
   children: ReactNode;
   className?: string;
   as?: "article" | "aside" | "section";
+  onClick?: MouseEventHandler<HTMLElement>;
 }) {
   return (
     <Component
+      onClick={onClick}
       className={cn(
         "w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)] shadow-[var(--crm-riviera-shadow-card)]",
         className
