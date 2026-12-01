@@ -842,6 +842,26 @@ async function main() {
     await page.locator("#contact-phone").fill("123");
     await page.locator("#contact-address-postal").fill("83000");
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>("#contact-address-city")?.value === "Toulon");
+    const slowLookupPath = "**/api/admin/properties/communes?codes=83160";
+    let releaseLookup!: () => void;
+    const lookupPaused = new Promise<void>((resolve) => { releaseLookup = resolve; });
+    await page.route(slowLookupPath, async (route) => {
+      await lookupPaused;
+      await route.continue();
+    });
+    try {
+      const requested = page.waitForRequest((request) => request.url().includes("codes=83160"));
+      await page.locator("#contact-address-postal").fill("83160");
+      await requested;
+      await page.locator("#contact-address-city").fill("Commune saisie manuellement");
+    } finally {
+      releaseLookup();
+    }
+    await page.getByRole("button", { name: "Utiliser La Valette-du-Var", exact: true }).waitFor();
+    assert.equal(await page.locator("#contact-address-city").inputValue(), "Commune saisie manuellement");
+    await page.unroute(slowLookupPath);
+    await page.locator("#contact-address-postal").fill("83000");
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>("#contact-address-city")?.value === "Toulon");
     assert(await page.getByRole("checkbox", { name: "La résidence actuelle est à cette adresse" }).isChecked());
     assert.equal(await page.locator("#contact-currentResidence").count(), 0);
     await page.getByRole("checkbox", { name: "La résidence actuelle est à cette adresse" }).uncheck();
@@ -849,7 +869,8 @@ async function main() {
     await page.locator("#contact-search-postal").fill("83210");
     await page.locator('#contact-search-cities option[value="Solliès-Pont"]').waitFor({ state: "attached" });
     assert.equal(await page.locator("#contact-search-city").inputValue(), "");
-    await page.locator("#contact-search-city").fill("Solliès-Pont");
+    await page.locator("#contact-search-cities").selectOption("Solliès-Pont");
+    assert.equal(await page.locator("#contact-search-city").inputValue(), "Solliès-Pont");
     await page.locator("#contact-minBudget").fill("300500.25");
     await page.locator("#contact-estimatedBudget").fill("250000");
     await page.getByRole("button", { name: "Enregistrer le contact", exact: true }).click();
@@ -948,8 +969,14 @@ async function main() {
     assert.equal(await editDialog.locator("#contact-lastName").inputValue(), "UI");
     assert.equal(await editDialog.locator("#contact-minBudget").inputValue(), "300500.25");
     assert.equal(await editDialog.locator("#contact-companyName").inputValue(), run + " SCI");
+    assert.equal(await editDialog.locator("#contact-address-city").inputValue(), "Toulon");
+    await editDialog.locator("#contact-address-postal").fill("83400");
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>("#contact-address-city")?.value === "Hyères", undefined, { timeout: 5000 });
     await editDialog.getByRole("button", { name: "Projet", exact: true }).click();
-    await editDialog.locator("#contact-search-city").fill("Toulon");
+    await editDialog.locator("#contact-search-postal").fill("83130");
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>("#contact-search-city")?.value === "La Garde");
+    await editDialog.locator("#contact-search-postal").fill("83210");
+    await editDialog.locator("#contact-search-cities").selectOption("La Farlède");
     await editDialog.locator("#contact-minBudget").fill("320000");
     await page.setViewportSize({ width: 390, height: 430 });
     await page.waitForFunction(() => {
@@ -963,12 +990,16 @@ async function main() {
     await editDialog.locator("#contact-projectState").selectOption("paused");
     await editDialog.getByRole("button", { name: "Enregistrer", exact: true }).click();
     await editDialog.waitFor({ state: "hidden" });
-    const persistedSearch = await db.from("buyer_searches").select("id,min_budget,max_budget,cities").eq("id", searchWithChoices.data!.id).single();
+    const persistedSearch = await db.from("buyer_searches").select("id,min_budget,max_budget,cities,postal_code").eq("id", searchWithChoices.data!.id).single();
     assert.ifError(persistedSearch.error);
-    assert.deepEqual(persistedSearch.data, { id: searchWithChoices.data!.id, min_budget: 320000, max_budget: 450500.25, cities: ["Toulon", "Hyères"] });
+    assert.deepEqual(persistedSearch.data, { id: searchWithChoices.data!.id, min_budget: 320000, max_budget: 450500.25, cities: ["La Farlède", "Hyères"], postal_code: "83210" });
+    const persistedAddress = await db.from("contacts").select("postal_code,address_city").eq("id", uiContact.data!.id).single();
+    assert.ifError(persistedAddress.error);
+    assert.deepEqual(persistedAddress.data, { postal_code: "83400", address_city: "Hyères" });
     assert.equal((await readScore())?.interest_score, 15);
     await page.setViewportSize({ width: 1440, height: 900 });
     pass("Modale de modification mobile : chargement, nouvel essai, zone réduite, sauvegarde et conservation des communes");
+    pass("Codes postaux Contacts : commune unique, choix multiple, édition, sauvegarde et saisie manuelle préservée");
     const normalized = await db
       .from("contacts")
       .select("normalized_email,normalized_phone")

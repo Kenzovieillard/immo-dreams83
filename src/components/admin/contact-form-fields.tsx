@@ -21,7 +21,7 @@ function Section({ id, title, help, children }: { id?: string; title: string; he
 type Field = keyof ContactFormState;
 type Option = readonly [string, string, ...unknown[]];
 
-export function ContactFormFields({ form, update, errors, team, canAssign, score, penaltyPoints, sectionId, autofillAddress, autofillSearch }: {
+export function ContactFormFields({ form, update, errors, team, canAssign, score, penaltyPoints, sectionId }: {
   form: ContactFormState;
   update: (field: Field, value: string) => void;
   errors: Record<string, string>;
@@ -29,8 +29,6 @@ export function ContactFormFields({ form, update, errors, team, canAssign, score
   canAssign: boolean;
   score: number | null;
   penaltyPoints: number;
-  autofillAddress: boolean;
-  autofillSearch: boolean;
   sectionId: (section: "coordinates" | "project" | "commercial") => string;
 }) {
   const searching = isBuyerSearch(form.requestType);
@@ -92,7 +90,6 @@ export function ContactFormFields({ form, update, errors, team, canAssign, score
           {text("phone", "Téléphone *", { placeholder: "06 00 00 00 00", type: "tel", required: true, maxLength: 40 })}
           {text("address", "Numéro et rue", { placeholder: "Ex. 12 rue des Oliviers", wide: true })}
           <ContactPostalCityFields id="contact-address" postalCode={form.postalCode} city={form.addressCity}
-            autofill={autofillAddress}
             postalLabel="Code postal de l’adresse" cityLabel="Commune de l’adresse"
             postalError={errors.postalCode} cityError={errors.addressCity}
             onPostalCodeChange={(value) => update("postalCode", value)} onCityChange={(value) => update("addressCity", value)} />
@@ -115,7 +112,6 @@ export function ContactFormFields({ form, update, errors, team, canAssign, score
             : select("propertyType", "Type de bien recherché", Object.entries(propertyTypeLabels)))}
           {searching
             ? <ContactPostalCityFields id="contact-search" postalCode={form.searchPostalCode} city={form.city}
-                autofill={autofillSearch}
                 postalLabel="Code postal recherché" cityLabel="Commune recherchée"
                 postalError={errors.searchPostalCode} cityError={errors.city}
                 onPostalCodeChange={(value) => update("searchPostalCode", value)} onCityChange={(value) => update("city", value)} />

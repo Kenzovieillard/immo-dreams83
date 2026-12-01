@@ -238,7 +238,6 @@ export function ContactFormDialog({
       <div ref={body} className={styles.body}>
         {ready ? <fieldset disabled={saving || confirmDiscard} className="min-w-0">
           <ContactFormFields form={form} update={update} errors={errors} team={team} canAssign={canAssign} sectionId={sectionId}
-            autofillAddress={!id || changed.includes("postalCode")} autofillSearch={!id || changed.includes("searchPostalCode")}
             score={id ? initial?.score ?? null : validation.data.interestScore}
             penaltyPoints={id ? 0 : validation.data.penaltyPoints} />
         </fieldset> : loadingError ? <div role="alert" className="grid justify-items-start gap-3">
