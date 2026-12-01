@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import Link from "next/link";
 import { ContactPagination } from "./contact-pagination";
+import { BentoGrid } from "./bento/bento-grid";
+import { ContactCard, ContactTableRow, contactInitials, formatContactDate, hasRealPhone, qualificationTone, type ContactDirectoryAction } from "./contact-directory-item";
 import { getContactPagination, type ContactPageSize } from "@/lib/contact-pagination";
 import type { AdminRole } from "@/types/admin";
 import { contactPermissions, contactsCsv, contactNeedsFollowUp, findContactDuplicate, getContactQueue, normalizeContactSearch } from "@/lib/contact-rules";
@@ -21,8 +23,6 @@ import {
   Check,
   Download,
   FileText,
-  Grid2X2,
-  List,
   Mail,
   MapPin,
   MoreHorizontal,
@@ -30,7 +30,6 @@ import {
   Plus,
   Save,
   Search,
-  SlidersHorizontal,
   Target,
   Trash2,
   UserRound,
@@ -51,7 +50,6 @@ import {
   hasRealEmail,
   leadStatusLabels,
   leadStatuses,
-  projectTypeLabel,
 } from "@/lib/crm";
 import { cn } from "@/lib/utils";
 import type {
@@ -81,38 +79,17 @@ type ContactDetailTab = "overview" | "project" | "activities" | "properties" | "
 type ContactActionResult = { ok: boolean; message: string };
 
 
-function qualificationTone(status: ContactQualificationStatus) {
-  if (status === "QUALIFIED") return "success" as const;
-  if (status === "TO_REVIEW") return "warning" as const;
-  if (status === "NO_CONTACT" || status === "DUPLICATE") return "danger" as const;
-  return "neutral" as const;
+export type ContactDirectoryCommands = { exportCurrent: () => void; reviewDuplicates: () => void };
+
+function observeContactWidth(onChange: () => void) {
+  const queries = [window.matchMedia("(min-width: 768px)"), window.matchMedia("(min-width: 1440px)")];
+  queries.forEach((query) => query.addEventListener("change", onChange));
+  return () => queries.forEach((query) => query.removeEventListener("change", onChange));
 }
 
-function hasRealPhone(phone: string) {
-  return phone.replace(/\D/g, "").length >= 8;
-}
-
-function formatReceivedAt(value: string) {
-  const date = new Date(value);
-  const elapsedMinutes = Math.max(0, Math.round((Date.now() - date.getTime()) / 60_000));
-  if (elapsedMinutes < 60) return `Reçu il y a ${elapsedMinutes} min`;
-  if (elapsedMinutes < 24 * 60) return `Reçu il y a ${Math.round(elapsedMinutes / 60)} h`;
-  return date.toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" });
-}
-
-function formatContactDate(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Date inconnue";
-  return date.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-}
-
-function formatContactPrice(value: number) {
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(value);
-}
-
-function contactInitials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return parts.slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
+function contactWidth() {
+  if (window.matchMedia("(min-width: 1440px)").matches) return "wide";
+  return window.matchMedia("(min-width: 768px)").matches ? "medium" : "mobile";
 }
 
 function exportContacts(leads: AdminCrmLead[]) {
@@ -178,12 +155,14 @@ export function CrmRivieraContacts({
   initialOwner,
   initialMissing,
   onFormSaved,
+  directoryCommandsRef,
 }: {
   onDataChanged?: () => Promise<void> | void;
   initialQueue?: string;
   initialOwner?: string;
   initialMissing?: string;
   onFormSaved: (contact: ContactLead) => void;
+  directoryCommandsRef?: RefObject<ContactDirectoryCommands | null>;
   userRole?: AdminRole;
   leads: AdminCrmLead[];
   setLeads: React.Dispatch<React.SetStateAction<AdminCrmLead[]>>;
@@ -226,19 +205,26 @@ export function CrmRivieraContacts({
     attempt: number;
     ids: Set<string> | null;
   } | null>(null);
-  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(Boolean(initialMissing));
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkOwner, setBulkOwner] = useState("UNASSIGNED");
   const [bulkPending, setBulkPending] = useState(false);
-  const [view, setView] = useState<ContactView>("list");
+  const [viewChoice, setView] = useState<ContactView | null>(null);
+  const width = useSyncExternalStore(observeContactWidth, contactWidth, () => "mobile" as const);
+  const view = width === "mobile" ? "cards" : viewChoice ?? (width === "wide" ? "list" : "cards");
+  const [detailEntry, setDetailEntry] = useState<{ id: string; action: ContactDirectoryAction } | null>(null);
+  const directoryScroll = useRef<number | null>(null);
+  const results = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(1);
   const [contactsPerPage, setContactsPerPage] = useState<ContactPageSize>(20);
   const normalizedSearch = normalizeContactSearch(search);
+  const phoneSearch = /^[+\d\s().-]+$/.test(search) ? search.replace(/\D/g, "") : "";
   const permissions = contactPermissions(userRole);
   const [bulkFeedback, setBulkFeedback] = useState("");
   const [sortByName, setSortByName] = useState(false);
   const [archiveOnly, setArchiveOnly] = useState(initialQueue === "archive-review");
-  function resetFilters() { setArchiveOnly(false); onSearchChange(""); setQualificationFilter("ALL"); setRoleFilter("ALL"); setOwnerFilter("ALL"); setSectorFilter("ALL"); setSourceFilter("ALL"); setBudgetFilter("ALL"); setMissingField(""); setPage(1); }
+  const [duplicatesOnly, setDuplicatesOnly] = useState(false);
+  function resetFilters() { setArchiveOnly(false); setDuplicatesOnly(false); onSearchChange(""); setQualificationFilter("ALL"); setRoleFilter("ALL"); setOwnerFilter("ALL"); setSectorFilter("ALL"); setSourceFilter("ALL"); setBudgetFilter("ALL"); setMissingField(""); setPage(1); }
   useEffect(() => {
     if (!missingField) return;
     const controller = new AbortController();
@@ -296,10 +282,11 @@ export function CrmRivieraContacts({
             (budgetFilter === "300K_700K" && budget != null && budget >= 300000 && budget <= 700000) ||
             (budgetFilter === "OVER_700K" && budget != null && budget > 700000);
           return (
-            (!normalizedSearch || haystack.includes(normalizedSearch)) &&
+            (!normalizedSearch || haystack.includes(normalizedSearch) || Boolean(phoneSearch && lead.phone.replace(/\D/g, "").includes(phoneSearch))) &&
             matchesStatus &&
             (!missingField || Boolean(missingIds?.has(lead.id))) &&
             (!archiveOnly || Boolean(lead.archiveSuggestion)) &&
+            (!duplicatesOnly || Boolean(findContactDuplicate(lead, contacts))) &&
             (roleFilter === "ALL" || lead.contactRole === roleFilter) &&
             (ownerFilter === "ALL" || (ownerFilter === "UNASSIGNED" ? !lead.assignedTo : lead.assignedTo === ownerFilter)) &&
             (sectorFilter === "ALL" || lead.city === sectorFilter) &&
@@ -313,8 +300,23 @@ export function CrmRivieraContacts({
           return (archiveOnly ? -scoreDifference : scoreDifference)
             || Date.parse(second.createdAt) - Date.parse(first.createdAt);
         }),
-    [contacts, normalizedSearch, qualificationFilter, roleFilter, ownerFilter, sectorFilter, sourceFilter, budgetFilter, missingField, missingIds, pipelineByContact, queues, sortByName, archiveOnly]
+    [contacts, normalizedSearch, phoneSearch, qualificationFilter, roleFilter, ownerFilter, sectorFilter, sourceFilter, budgetFilter, missingField, missingIds, pipelineByContact, queues, sortByName, archiveOnly, duplicatesOnly]
   );
+
+  useImperativeHandle(directoryCommandsRef, () => ({
+    exportCurrent: () => { if (permissions.canExport) exportContacts(visibleContacts); },
+    reviewDuplicates: () => {
+      setDuplicatesOnly(true);
+      setAdvancedFiltersOpen(true);
+      setPage(1);
+      window.scrollTo({ top: 0 });
+    },
+  }), [permissions.canExport, visibleContacts]);
+
+  const teamById = useMemo(() => new Map(team.map((member) => [member.id, member])), [team]);
+  const pipelineById = useMemo(() => new Map(pipelineLeads.map((project) => [project.id, project])), [pipelineLeads]);
+  const activeTasks = useMemo(() => pipelineTasks.filter((task) => !task.completedAt && task.status !== "CANCELLED" && task.status !== "COMPLETED")
+    .sort((a, b) => Date.parse(a.dueAt ?? "9999-12-31") - Date.parse(b.dueAt ?? "9999-12-31")), [pipelineTasks]);
 
   const selectedContact =
     contacts.find((lead) => lead.id === selectedContactId) ?? null;
@@ -322,14 +324,6 @@ export function CrmRivieraContacts({
 
   const metrics = {
     toReview: activeContacts.filter((lead) => queues.get(lead.id) === "TO_REVIEW").length,
-    ready: activeContacts.filter(
-      (lead) =>
-        lead.qualificationStatus === "QUALIFIED" &&
-        lead.activeProspect &&
-        lead.contactRole !== "UNKNOWN" &&
-        !lead.pipelineLeadId
-    ).length,
-    noContact: activeContacts.filter((lead) => lead.qualificationStatus === "NO_CONTACT").length,
     new: activeContacts.filter((lead) => queues.get(lead.id) === "NEW").length,
     followUp: activeContacts.filter((lead) => queues.get(lead.id) === "FOLLOW_UP").length,
     qualified: activeContacts.filter((lead) => queues.get(lead.id) === "QUALIFIED").length,
@@ -342,8 +336,26 @@ export function CrmRivieraContacts({
     end
   );
 
-  function openContact(id: string) {
+  function openContact(id: string, action: ContactDirectoryAction = "overview") {
+    directoryScroll.current = window.scrollY;
+    setDetailEntry({ id, action });
     onSelectedContactChange(id);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function closeContact() {
+    onSelectedContactChange(null);
+    setDetailEntry(null);
+    const position = directoryScroll.current;
+    if (position != null) window.requestAnimationFrame(() => window.scrollTo({ top: position, behavior: "instant" }));
+    void onDataChanged?.();
+  }
+
+  function changePage(nextPage: number) {
+    setPage(nextPage);
+    if (results.current && results.current.getBoundingClientRect().top < 80) {
+      results.current.scrollIntoView({ block: "start" });
+    }
   }
 
   function selectFilter(filter: ContactFilter) {
@@ -421,6 +433,15 @@ export function CrmRivieraContacts({
     await runBulk(async lead => (await runContactAction("delete-contact", lead)).ok);
   }
 
+  function renderDirectoryItem(lead: AdminCrmLead) {
+    const project = pipelineByContact.get(lead.id) ?? pipelineById.get(lead.pipelineLeadId ?? "");
+    const owner = teamById.get(lead.assignedTo ?? project?.assignedTo ?? "");
+    const task = activeTasks.find((item) => item.contactId === lead.id || (project && item.leadId === project.id));
+    const props = { lead, owner, project, task, followUp: followUpIds.has(lead.id),
+      canAssign: permissions.canAssign && connected, checked: selectedIds.includes(lead.id), onToggle: () => toggleSelected(lead.id), onOpen: openContact };
+    if (view === "list") return <ContactTableRow key={lead.id} {...props} />;
+    return <div key={lead.id} className="grid min-w-0 md:col-span-3 lg:col-span-6 xl:col-span-4"><ContactCard {...props} /></div>;
+  }
   const filterItems: Array<{ value: ContactFilter; label: string; count: number }> = [
     { value: "ALL", label: "Tous", count: activeContacts.length },
     { value: "NEW", label: "Nouveaux", count: metrics.new },
@@ -430,28 +451,88 @@ export function CrmRivieraContacts({
     { value: "ARCHIVED", label: "Archivés", count: metrics.archived },
   ];
 
+  const archiveFilter = <Button type="button" variant="ghost" aria-pressed={archiveOnly}
+    className="min-h-11 shrink-0 text-[var(--crm-riviera-text-action)]"
+    onClick={() => { setArchiveOnly(!archiveOnly); setQualificationFilter("ALL"); setSortByName(false); setPage(1); }}>
+    Archivage à examiner ({archiveSuggestionsCount})
+  </Button>;
+
   return (
-    <div className="grid gap-5 sm:gap-6">
-      <div className={cn("hidden items-end justify-between gap-6 md:flex", selectedContact && "md:hidden")}>
-        <div>
-          <p className="mb-3 text-[13px] text-[var(--crm-riviera-text-secondary)]">CRM / <strong className="text-[var(--crm-riviera-text-primary)]">Contacts</strong></p>
-          <h2 className="text-[28px] font-bold leading-9 text-[var(--crm-riviera-text-primary)]">Contacts</h2>
-          <p className="mt-1 text-sm text-[var(--crm-riviera-text-secondary)]">
-            Qualifier, dédupliquer et transformer les contacts.
-          </p>
+    <div className="grid gap-4 md:gap-5">
+      <div className={cn("hidden flex-wrap items-center justify-between gap-4 md:flex", selectedContact && "md:hidden")}>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-[32px] leading-10 font-bold tracking-tight">Contacts</h2>
+            <span className="rounded-lg bg-[var(--crm-riviera-bg-surface)] px-3 py-2 text-xs tabular-nums">{activeContacts.length} contacts</span>
+          </div>
+          <p className="mt-1 text-[13px] leading-[18px] text-[var(--crm-riviera-text-secondary)]">Qualifier, dédupliquer et transformer les contacts.</p>
         </div>
-        <div className="flex items-center gap-3">
-          <Link href={statisticsHref("contacts")} className={rivieraSecondaryButtonClass}>Statistiques des contacts</Link>
-          <Button type="button" variant="secondary" className={rivieraSecondaryButtonClass} disabled={!permissions.canExport} onClick={() => exportContacts(visibleContacts)}>
-            <Download className="size-4" /> Exporter
-          </Button>
-          <Button type="button" className={rivieraPrimaryButtonClass} disabled={!permissions.canWrite || !connected} onClick={onCreateContact}>
-            <Plus className="size-4" /> Nouveau contact
-          </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={statisticsHref("contacts")} aria-label="Statistiques des contacts" className={cn(rivieraSecondaryButtonClass, "inline-flex items-center")}>Statistiques</Link>
+          <Button type="button" className={rivieraSecondaryButtonClass} disabled={!permissions.canExport} onClick={() => exportContacts(visibleContacts)}>Exporter</Button>
+          <Button type="button" className={rivieraPrimaryButtonClass} disabled={!permissions.canWrite || !connected} onClick={onCreateContact}><Plus className="size-4" /> Nouveau contact</Button>
         </div>
       </div>
 
-      <div className={cn("flex gap-2 overflow-x-auto pb-1", selectedContact && "hidden")} role="group" aria-label="Filtres d'état des contacts">
+      <BentoGrid className={cn("grid-cols-2 gap-3 md:grid-cols-6 lg:grid-cols-12", selectedContact && "hidden")}>
+        {([
+          ["TO_REVIEW", metrics.toReview, "À qualifier", "Compléter les informations"],
+          ["FOLLOW_UP", metrics.followUp, "À relancer", "Reprendre contact"],
+          ["NEW", metrics.new, "Nouveaux", "Découvrir les contacts"],
+        ] as const).map(([key, count, label, help]) => (
+          <button key={key} type="button" aria-label={"Priorité : " + label + ", " + count} aria-pressed={qualificationFilter === key}
+            onClick={() => selectFilter(key)}
+            className={cn("min-w-0 min-h-[62px] rounded-2xl border border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)] px-3 py-2 text-left md:col-span-2 md:min-h-[76px] md:px-4 lg:col-span-4",
+              key === "NEW" && "hidden md:block",
+              (qualificationFilter === key || (qualificationFilter === "ALL" && key === "TO_REVIEW")) && "bg-[var(--crm-riviera-bg-accent)]")}>
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <strong className="text-[32px] leading-9 tabular-nums text-[var(--crm-riviera-text-action)]">{count}</strong>
+              <span className="min-w-0"><span className="block text-[13px] font-semibold">{label}</span><span className="hidden text-[13px] leading-[18px] text-[var(--crm-riviera-text-secondary)] md:block">{help}</span></span>
+            </span>
+          </button>
+        ))}
+      </BentoGrid>
+
+      <div className="grid min-w-0 gap-4">
+        <RivieraPanel className={cn("grid content-start max-md:overflow-visible max-md:border-0 max-md:bg-transparent max-md:shadow-none", selectedContact && "hidden")}>
+          <div className="grid min-w-0 gap-3 md:border-b md:border-[var(--crm-riviera-border-default)] md:p-4">
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
+              <div className="relative min-w-0 flex-[1_1_10rem]">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--crm-riviera-text-action)]" />
+                <Input value={search} onChange={(event) => { onSearchChange(event.target.value); setPage(1); }}
+                  placeholder={width === "mobile" ? "Rechercher…" : "Rechercher un nom, email, téléphone…"} aria-label="Rechercher un contact"
+                  className="h-12 rounded-xl bg-[var(--crm-riviera-bg-surface)] pl-9 text-base md:h-11 md:bg-[var(--crm-riviera-bg-canvas)] md:text-sm" />
+              </div>
+              <div className={cn("order-1 min-w-0 grid-cols-2 gap-2 md:order-none md:flex md:w-auto", advancedFiltersOpen ? "grid w-full" : "hidden")}>
+              <Select value={roleFilter} onValueChange={(value) => { setRoleFilter(value as RoleFilter); setPage(1); }}>
+                <SelectTrigger className="h-11 w-full min-w-0 rounded-lg md:w-36" aria-label="Filtrer par rôle">
+                  <SelectValue>{roleFilter === "ALL" ? "Tous les rôles" : contactRoleLabels[roleFilter]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">Tous les rôles</SelectItem>
+                  {contactRoles.map((role) => <SelectItem key={role} value={role}>{contactRoleLabels[role]}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={ownerFilter} onValueChange={(value) => { if (value) setOwnerFilter(value); setPage(1); }}>
+                <SelectTrigger className="h-11 w-full min-w-0 rounded-lg md:w-44" aria-label="Filtrer par vendeur"><SelectValue>{ownerFilter === "ALL" ? "Tous les vendeurs" : ownerFilter === "UNASSIGNED" ? "Non attribués" : teamById.get(ownerFilter)?.fullName ?? teamById.get(ownerFilter)?.email ?? "Conseiller indisponible"}</SelectValue></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">Tous les vendeurs</SelectItem>
+                  <SelectItem value="UNASSIGNED">Non attribués</SelectItem>
+                  {team.filter((member) => member.isActive).map((member) => <SelectItem key={member.id} value={member.id}>{member.fullName ?? member.email}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              </div>
+              <Button type="button" className={rivieraSecondaryButtonClass} aria-expanded={advancedFiltersOpen} onClick={() => setAdvancedFiltersOpen((value) => !value)}>Filtres</Button>
+              <div className="hidden max-w-full flex-wrap gap-1 rounded-xl bg-[var(--crm-riviera-bg-canvas)] p-1 md:flex" role="group" aria-label="Présentation des contacts">
+                {([["list", "Liste", "Vue liste"], ["cards", "Bento", "Vue Bento"]] as const).map(([value, name, label]) => (
+                  <button type="button" key={value} onClick={() => setView(value)} aria-label={label} aria-pressed={view === value}
+                    className={cn("min-h-11 rounded-lg px-3 text-xs font-medium", view === value ? "bg-[var(--crm-riviera-bg-action)] text-white" : "bg-[var(--crm-riviera-bg-surface)]")}>{name}</button>
+                ))}
+                <button type="button" disabled className="min-h-11 px-2 text-xs text-[var(--crm-riviera-text-secondary)]">Carte · Bientôt</button>
+              </div>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2 overflow-x-auto py-1 md:flex-wrap md:overflow-visible" role="group" aria-label="Filtres d'état des contacts">
         {filterItems.map((item) => {
           const active = qualificationFilter === item.value;
           return (
@@ -461,53 +542,37 @@ export function CrmRivieraContacts({
               onClick={() => selectFilter(item.value)}
               aria-pressed={active}
               className={cn(
-                "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-full border px-4 text-[13px] font-medium transition-colors",
+                "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 max-md:min-h-12 text-[13px] font-medium transition-colors",
                 active
-                  ? "border-[var(--crm-riviera-bg-header)] bg-[var(--crm-riviera-bg-header)] text-white"
-                  : "border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)] text-[var(--crm-riviera-text-primary)]"
+                  ? "bg-[var(--crm-riviera-bg-action)] text-white"
+                  : "bg-[var(--crm-riviera-bg-surface)] text-[var(--crm-riviera-text-action)] hover:bg-[var(--crm-riviera-bg-accent)]"
               )}
             >
               {item.label}
-              <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-semibold", active ? "bg-[var(--crm-riviera-bg-action)]" : "bg-[var(--crm-riviera-bg-accent)] text-[var(--crm-riviera-text-action)]")}>{item.count}</span>
+              <span aria-hidden="true">·</span><span className="tabular-nums">{item.count}</span>
             </button>
           );
         })}
       </div>
+              <div className="hidden md:block">{archiveFilter}</div>
+            </div>
+            <div className="flex items-center gap-3 md:hidden">
+              <span className="rounded-lg bg-[var(--crm-riviera-bg-action)] px-3 py-2 text-xs text-white">Bento</span>
+              <span className="text-xs text-[var(--crm-riviera-text-secondary)]">Carte · Bientôt</span>
+            </div>
+            {!advancedFiltersOpen && (missingField || duplicatesOnly) && <div className="flex flex-wrap gap-2">
+              {missingField && <Button type="button" variant="ghost" className="min-h-11" onClick={() => setAdvancedFiltersOpen(true)}>
+                Champ manquant · {completenessFields.find(([field]) => field === missingField)?.[1]}
+              </Button>}
+              {duplicatesOnly && <Button type="button" variant="ghost" className="min-h-11" onClick={() => setAdvancedFiltersOpen(true)}>Doublons potentiels</Button>}
+            </div>}
+          </div>
 
-      <div className="grid gap-4">
-        <RivieraPanel className={cn("grid content-start", selectedContact && "hidden")}>
-          <div className="flex flex-col gap-3 border-b border-[var(--crm-riviera-border-default)] p-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-              <div className="relative w-full sm:max-w-[280px]">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--crm-riviera-text-secondary)]" />
-                <Input
-                  value={search}
-                  onChange={(event) => { onSearchChange(event.target.value); setPage(1); }}
-                  placeholder="Rechercher un contact…"
-                  aria-label="Rechercher un contact"
-                  className="h-10 rounded-lg bg-[var(--crm-riviera-bg-canvas)] pl-9"
-                />
-              </div>
-              <Select value={roleFilter} onValueChange={(value) => { setRoleFilter(value as RoleFilter); setPage(1); }}>
-                <SelectTrigger className="h-10 w-full rounded-lg sm:w-[180px]" aria-label="Filtrer par rôle">
-                  <SelectValue>{roleFilter === "ALL" ? "Tous les rôles" : contactRoleLabels[roleFilter]}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">Tous les rôles</SelectItem>
-                  {contactRoles.map((role) => <SelectItem key={role} value={role}>{contactRoleLabels[role]}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <Select value={ownerFilter} onValueChange={(value) => { if (value) setOwnerFilter(value); setPage(1); }}>
-                <SelectTrigger className="h-10 w-full rounded-lg sm:w-[190px]" aria-label="Filtrer par vendeur"><SelectValue>{ownerFilter === "ALL" ? "Tous les vendeurs" : ownerFilter === "UNASSIGNED" ? "Non attribués" : team.find(member => member.id === ownerFilter)?.fullName ?? team.find(member => member.id === ownerFilter)?.email ?? "Conseiller indisponible"}</SelectValue></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">Tous les vendeurs</SelectItem>
-                  <SelectItem value="UNASSIGNED">Non attribués</SelectItem>
-                  {team.filter((member) => member.isActive).map((member) => <SelectItem key={member.id} value={member.id}>{member.fullName ?? member.email}</SelectItem>)}
-                </SelectContent>
-              </Select>
+          {advancedFiltersOpen ? (
+            <div className="grid gap-3 border-b border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-canvas)] p-3 sm:grid-cols-2 xl:grid-cols-4">
               <select
                 aria-label="Champ manquant"
-                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm sm:w-auto"
+                className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm"
                 value={missingField}
                 onChange={(event) => {
                   const field = completenessFields.find(([key]) => key === event.target.value)?.[0] ?? "";
@@ -520,35 +585,7 @@ export function CrmRivieraContacts({
                 <option value="">Tous les champs</option>
                 {completenessFields.map(([field, label]) => <option key={field} value={field}>{label} manquant</option>)}
               </select>
-              <Button type="button" variant="outline" className="h-10 rounded-lg" aria-expanded={advancedFiltersOpen} onClick={() => setAdvancedFiltersOpen((value) => !value)}>
-                <SlidersHorizontal className="size-4" /> Plus de filtres
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                aria-pressed={archiveOnly}
-                onClick={() => {
-                  setArchiveOnly(!archiveOnly);
-                  setQualificationFilter("ALL");
-                  setSortByName(false);
-                  setPage(1);
-                }}
-              >
-                Archivage à examiner ({archiveSuggestionsCount})
-              </Button>
-              <Button type="button" variant="ghost" onClick={resetFilters}>Réinitialiser</Button>
-            </div>
-            <div className="flex items-center justify-between gap-3 sm:justify-end">
-              {!missingField || missingIds ? <span className="text-xs font-medium text-[var(--crm-riviera-text-secondary)]">{visibleContacts.length} résultat{visibleContacts.length > 1 ? "s" : ""}</span> : null}
-              <div className="flex rounded-lg bg-[var(--crm-riviera-bg-canvas)] p-0.5" role="group" aria-label="Présentation des contacts">
-                <button type="button" onClick={() => setView("list")} aria-label="Vue liste" aria-pressed={view === "list"} className={cn("grid size-8 place-items-center rounded-md", view === "list" && "bg-[var(--crm-riviera-bg-surface)] text-[var(--crm-riviera-text-action)] shadow-sm")}><List className="size-4" /></button>
-                <button type="button" onClick={() => setView("cards")} aria-label="Vue cartes" aria-pressed={view === "cards"} className={cn("grid size-8 place-items-center rounded-md", view === "cards" && "bg-[var(--crm-riviera-bg-surface)] text-[var(--crm-riviera-text-action)] shadow-sm")}><Grid2X2 className="size-4" /></button>
-              </div>
-            </div>
-          </div>
 
-          {advancedFiltersOpen ? (
-            <div className="grid gap-3 border-b border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-canvas)] p-3 sm:grid-cols-3">
               <Select value={sectorFilter} onValueChange={(value) => { if (value) setSectorFilter(value); setPage(1); }}><SelectTrigger className="h-10 rounded-lg" aria-label="Filtrer par secteur"><SelectValue>{sectorFilter === "ALL" ? "Tous les secteurs" : sectorFilter}</SelectValue></SelectTrigger><SelectContent><SelectItem value="ALL">Tous les secteurs</SelectItem>{sectors.map((sector) => <SelectItem key={sector} value={sector}>{sector}</SelectItem>)}</SelectContent></Select>
               <Select value={sourceFilter} onValueChange={(value) => { if (value) setSourceFilter(value); setPage(1); }}>
                 <SelectTrigger className="h-10 rounded-lg" aria-label="Filtrer par source">
@@ -560,6 +597,11 @@ export function CrmRivieraContacts({
                 </SelectContent>
               </Select>
               <Select value={budgetFilter} onValueChange={(value) => { setBudgetFilter(value as BudgetFilter); setPage(1); }}><SelectTrigger className="h-10 rounded-lg" aria-label="Filtrer par budget"><SelectValue>{({ ALL: "Tous les budgets", UNDER_300K: "Moins de 300 000 €", "300K_700K": "300 000 à 700 000 €", OVER_700K: "Plus de 700 000 €", UNKNOWN: "Budget à préciser" })[budgetFilter]}</SelectValue></SelectTrigger><SelectContent><SelectItem value="ALL">Tous les budgets</SelectItem><SelectItem value="UNDER_300K">Moins de 300 000 €</SelectItem><SelectItem value="300K_700K">300 000 à 700 000 €</SelectItem><SelectItem value="OVER_700K">Plus de 700 000 €</SelectItem><SelectItem value="UNKNOWN">Budget à préciser</SelectItem></SelectContent></Select>
+              <div className="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-4">
+                <div className="md:hidden">{archiveFilter}</div>
+                <Button type="button" variant="ghost" aria-pressed={duplicatesOnly} className="min-h-11" onClick={() => { setDuplicatesOnly(!duplicatesOnly); setPage(1); }}>Doublons potentiels</Button>
+                <Button type="button" variant="ghost" className="min-h-11" onClick={resetFilters}>Réinitialiser</Button>
+              </div>
             </div>
           ) : null}
 
@@ -591,28 +633,33 @@ export function CrmRivieraContacts({
             </div>
           ) : paginatedContacts.length ? (
             <>
-              {view === "list" ? (
-                <div className="hidden overflow-x-auto md:block">
-                  <table className="w-full min-w-[1320px] border-collapse text-left">
-                    <thead className="bg-[var(--crm-riviera-bg-canvas)] text-xs font-semibold text-[var(--crm-riviera-text-secondary)]">
-                      <tr><th className="px-3 py-3"><input type="checkbox" aria-label="Sélectionner la page" checked={paginatedContacts.length > 0 && paginatedContacts.every((lead) => selectedIds.includes(lead.id))} onChange={(event) => setSelectedIds(event.target.checked ? Array.from(new Set([...selectedIds, ...paginatedContacts.map((lead) => lead.id)])) : selectedIds.filter((id) => !paginatedContacts.some((lead) => lead.id === id)))} /></th><th className="px-3 py-3"><button type="button" aria-pressed={sortByName} onClick={() => setSortByName(value => !value)}>Contact {sortByName ? "↑" : "↕"}</button></th><th className="px-3 py-3">Rôle</th><th className="px-3 py-3">Projet</th><th className="px-3 py-3">Budget / Est.</th><th className="px-3 py-3">Secteur</th><th className="px-3 py-3">Statut</th><th className="px-3 py-3">Vendeur</th><th className="px-3 py-3">Activité</th><th className="px-3 py-3">Prochaine action</th></tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--crm-riviera-border-default)]">
-                      {paginatedContacts.map((lead) => <ContactTableRow key={lead.id} lead={lead} checked={selectedIds.includes(lead.id)} onToggle={() => toggleSelected(lead.id)} onOpen={openContact} team={team} pipelineLeads={pipelineLeads} pipelineTasks={pipelineTasks} />)}
-                    </tbody>
-                  </table>
-                </div>
-              ) : null}
-              <div className={cn("grid gap-3 p-3 sm:p-4", view === "list" ? "md:hidden" : "sm:grid-cols-2 xl:grid-cols-3")}>
-                {paginatedContacts.map((lead) => <ContactCard key={lead.id} lead={lead} onOpen={openContact} checked={selectedIds.includes(lead.id)} onToggle={() => toggleSelected(lead.id)} owner={team.find(member => member.id === lead.assignedTo)} />)}
+              <div ref={results} className="min-w-0 scroll-mt-24">
+                {view === "list" ? (
+                  <div className="hidden max-w-full overflow-x-auto md:block">
+                    <table className="w-full min-w-[790px] table-fixed border-collapse text-left">
+                      <colgroup><col className="w-10" /><col className="w-[22%]" /><col className="w-[16%]" /><col className="w-[12%]" /><col className="w-[15%]" /><col className="w-[15%]" /><col /></colgroup>
+                      <thead className="bg-[var(--crm-riviera-bg-canvas)] text-xs font-semibold text-[var(--crm-riviera-text-secondary)]">
+                        <tr>
+                          <th scope="col" className="pl-2"><label className="flex min-h-11 cursor-pointer items-center justify-center"><input type="checkbox" className="size-4 accent-[var(--crm-riviera-bg-action)]" aria-label="Sélectionner la page" checked={paginatedContacts.every((lead) => selectedIds.includes(lead.id))} onChange={(event) => setSelectedIds(event.target.checked ? Array.from(new Set([...selectedIds, ...paginatedContacts.map((lead) => lead.id)])) : selectedIds.filter((id) => !paginatedContacts.some((lead) => lead.id === id)))} /></label></th>
+                          <th scope="col" aria-sort={sortByName ? "ascending" : "none"} className="px-2"><button type="button" className="min-h-11" aria-pressed={sortByName} onClick={() => setSortByName(value => !value)}>Contact {sortByName ? "↑" : "↕"}</button></th>
+                          {["Projet / budget", "Secteur", "Statut / score", "Vendeur / activité", "Prochaine action"].map((label) => <th scope="col" key={label} className="px-2 py-2">{label}</th>)}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--crm-riviera-border-default)]">{paginatedContacts.map(renderDirectoryItem)}</tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <BentoGrid className="gap-4 bg-[var(--crm-riviera-bg-canvas)] md:p-4">{paginatedContacts.map(renderDirectoryItem)}</BentoGrid>
+                )}
               </div>
-              <ContactPagination total={visibleContacts.length} page={currentPage} pageSize={contactsPerPage} onPageChange={setPage} onPageSizeChange={size => { setContactsPerPage(size); setPage(1); }} />
+              <ContactPagination total={visibleContacts.length} page={currentPage} pageSize={contactsPerPage} onPageChange={changePage} onPageSizeChange={size => { setContactsPerPage(size); changePage(1); }} />
             </>
           ) : (
             <div className="m-4 rounded-2xl bg-[var(--crm-riviera-bg-accent)] px-5 py-10 text-center">
               <p className="font-semibold text-[var(--crm-riviera-text-primary)]">{!contacts.length ? "Aucun contact pour le moment" : "Aucun résultat"}</p>
               <p className="mt-2 text-sm text-[var(--crm-riviera-text-secondary)]">{!contacts.length ? "Ajoutez votre premier contact pour démarrer l'activité commerciale." : "Aucun contact ne correspond à votre recherche ou à vos filtres."}</p>
               {!contacts.length ? <Button type="button" className={cn(rivieraPrimaryButtonClass, "mt-5")} disabled={!permissions.canWrite || !connected} onClick={onCreateContact}><Plus className="size-4" />Créer un contact</Button> : null}
+              {contacts.length > 0 && !advancedFiltersOpen && <Button type="button" className={cn(rivieraSecondaryButtonClass, "mt-4")} onClick={resetFilters}>Réinitialiser</Button>}
             </div>
           )}
         </RivieraPanel>
@@ -625,7 +672,8 @@ export function CrmRivieraContacts({
             connected={connected}
             pendingId={pendingId}
             feedback={feedback}
-            onBack={() => { onSelectedContactChange(null); void onDataChanged?.(); }}
+            onBack={closeContact}
+            initialAction={detailEntry?.id === selectedContact.id ? detailEntry.action : "overview"}
             onFormSaved={onFormSaved}
             onSaveQualification={onSaveQualification}
             onCreateProspect={onCreateProspect}
@@ -646,55 +694,6 @@ export function CrmRivieraContacts({
   );
 }
 
-function contactPresentation(lead: AdminCrmLead) {
-  const status = lead.qualificationStatus ?? "TO_REVIEW";
-  const role = lead.contactRole && lead.contactRole !== "UNKNOWN" ? contactRoleLabels[lead.contactRole] : "Rôle à confirmer";
-  const readyForPipeline = status === "QUALIFIED" && lead.activeProspect && lead.contactRole !== "UNKNOWN" && !lead.pipelineLeadId;
-  const badge = lead.archived ? "Archivé" : lead.pipelineLeadId ? "Dans le pipeline" : readyForPipeline ? "Prêt pipeline" : contactQualificationStatusLabels[status];
-  return { status, role, badge };
-}
-
-function ContactTableRow({ lead, checked, onToggle, onOpen, team, pipelineLeads, pipelineTasks }: { lead: AdminCrmLead; checked: boolean; onToggle: () => void; onOpen: (id: string) => void; team: AdminTeamMember[]; pipelineLeads: PipelineLead[]; pipelineTasks: PipelineTask[] }) {
-  const presentation = contactPresentation(lead);
-  const pipelineLead = pipelineLeads.find((item) => item.contactId === lead.id || item.id === lead.pipelineLeadId) ?? null;
-  const owner = team.find((member) => member.id === (lead.assignedTo ?? pipelineLead?.assignedTo)) ?? null;
-  const nextTask = pipelineTasks
-    .filter((task) => !task.completedAt && task.status !== "CANCELLED" && (task.contactId === lead.id || (pipelineLead && task.leadId === pipelineLead.id)))
-    .sort((a, b) => new Date(a.dueAt ?? "9999-12-31").getTime() - new Date(b.dueAt ?? "9999-12-31").getTime())[0];
-  const budget = lead.estimatedBudget ?? pipelineLead?.budgetMax ?? null;
-  const nextAction = nextTask?.title ?? (lead.qualificationStatus === "TO_REVIEW" ? "Qualifier" : !owner ? "Attribuer" : lead.status === "CONTACTED" ? "Relancer" : "Ouvrir la fiche");
-  return (
-    <tr className="text-[13px] text-[var(--crm-riviera-text-primary)] hover:bg-[var(--crm-riviera-bg-canvas)]/70">
-      <td className="px-3 py-3"><input type="checkbox" aria-label={`Sélectionner ${lead.name}`} checked={checked} onChange={onToggle} /></td>
-      <td className="px-3 py-3"><div className="flex items-center gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--crm-riviera-bg-accent)] text-xs font-bold text-[var(--crm-riviera-text-action)]">{contactInitials(lead.name)}</span><div className="min-w-0"><button type="button" onClick={() => onOpen(lead.id)} className="max-w-[170px] truncate text-left font-semibold hover:underline">{lead.name}</button><p className="mt-0.5 max-w-[170px] truncate text-[11px] text-[var(--crm-riviera-text-secondary)]">{hasRealEmail(lead.email) ? lead.email : lead.phone}</p></div></div></td>
-      <td className="px-3 py-3 font-medium">{presentation.role}</td>
-      <td className="px-3 py-3 font-semibold">{projectTypeLabel(lead.category) || "À préciser"}</td>
-      <td className="px-3 py-3">{budget != null ? formatContactPrice(budget) : "À préciser"}</td>
-      <td className="px-3 py-3">{lead.city || "À préciser"}</td>
-      <td className="px-3 py-3"><RivieraStatusBadge tone={lead.archived ? "neutral" : qualificationTone(presentation.status)}>{presentation.badge}</RivieraStatusBadge><span className="mt-1 block text-xs tabular-nums">{lead.interestScore ?? 0} / 100</span></td>
-      <td className="px-3 py-3">{owner?.fullName ?? owner?.email ?? "Non attribué"}</td>
-      <td className="px-3 py-3 text-[11px] text-[var(--crm-riviera-text-secondary)]">{lead.lastContactedAt ? formatContactDate(lead.lastContactedAt) : formatReceivedAt(lead.createdAt)}</td>
-      <td className="px-3 py-3"><button type="button" onClick={() => onOpen(lead.id)} className="min-h-9 max-w-[170px] truncate rounded-lg bg-[var(--crm-riviera-bg-accent)] px-3 text-xs font-semibold text-[var(--crm-riviera-text-action)]">{nextAction}</button></td>
-    </tr>
-  );
-}
-
-function ContactCard({ lead, onOpen, checked, onToggle, owner }: { lead: AdminCrmLead; onOpen: (id: string) => void; checked: boolean; onToggle: () => void; owner?: AdminTeamMember }) {
-  const presentation = contactPresentation(lead);
-  return (
-    <article className="grid min-w-0 gap-3 rounded-2xl border border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)] p-4 shadow-[var(--crm-riviera-shadow-card)]">
-      <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Sélectionner ${lead.name}`} />Sélectionner</label>
-      <div className="flex items-center justify-between gap-3"><RivieraStatusBadge tone={lead.archived ? "neutral" : qualificationTone(presentation.status)}>{presentation.badge}</RivieraStatusBadge><span className="text-[11px] text-[var(--crm-riviera-text-secondary)]">{lead.interestScore ?? 0} / 100 · {formatReceivedAt(lead.createdAt)}</span></div>
-      <div className="flex min-w-0 items-center gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--crm-riviera-bg-accent)] text-xs font-bold text-[var(--crm-riviera-text-action)]">{contactInitials(lead.name)}</span><div className="min-w-0"><h3 className="truncate text-sm font-semibold text-[var(--crm-riviera-text-primary)]">{lead.name}</h3><p className="mt-0.5 truncate text-[11px] text-[var(--crm-riviera-text-secondary)]">{hasRealEmail(lead.email) ? lead.email : "Email à compléter"}</p></div></div>
-      <div className="h-px bg-[var(--crm-riviera-border-default)]" />
-      <div className="min-w-0"><p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[var(--crm-riviera-text-primary)]"><BriefcaseBusiness className="size-3.5 shrink-0 text-[var(--crm-riviera-text-action)]" />{projectTypeLabel(lead.category) || "Projet à préciser"}</p><div className="mt-2 flex items-center justify-between gap-3 text-xs text-[var(--crm-riviera-text-secondary)]"><span className="truncate">{lead.city || "Secteur à préciser"}</span><span className="shrink-0 font-medium">{presentation.role}</span></div></div>
-      <div className="h-px bg-[var(--crm-riviera-border-default)]" />
-      <p className="text-sm font-semibold">{lead.estimatedBudget == null ? "Budget à préciser" : formatContactPrice(lead.estimatedBudget)}</p><p className="text-xs text-[var(--crm-riviera-text-secondary)]">Responsable : {owner?.fullName ?? owner?.email ?? "Non attribué"}</p>
-      <div className="flex items-center justify-between gap-2"><div className="flex items-center gap-1 text-[var(--crm-riviera-text-secondary)]">{hasRealPhone(lead.phone) ? <a href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`} aria-label={`Appeler ${lead.name}`} className="grid size-9 place-items-center rounded-lg hover:bg-[var(--crm-riviera-bg-accent)]"><Phone className="size-4" /></a> : null}{hasRealEmail(lead.email) ? <a href={`mailto:${lead.email}`} aria-label={`Écrire à ${lead.name}`} className="grid size-9 place-items-center rounded-lg hover:bg-[var(--crm-riviera-bg-accent)]"><Mail className="size-4" /></a> : null}</div><button type="button" onClick={() => onOpen(lead.id)} className="min-h-9 rounded-lg bg-[var(--crm-riviera-bg-accent)] px-3 text-xs font-semibold text-[var(--crm-riviera-text-action)]">Gérer</button></div>
-    </article>
-  );
-}
-
 function QualificationPanel({
   lead: savedLead,
   userRole,
@@ -702,6 +701,7 @@ function QualificationPanel({
   pendingId,
   feedback,
   onBack,
+  initialAction,
   onSaveQualification,
   onFormSaved,
   onCreateProspect,
@@ -718,6 +718,7 @@ function QualificationPanel({
   pendingId: string | null;
   feedback: string;
   onBack: () => void;
+  initialAction: ContactDirectoryAction;
   userRole: AdminRole;
   onSaveQualification: (lead: AdminCrmLead) => Promise<void>;
   onFormSaved: (contact: ContactLead) => void;
@@ -744,14 +745,18 @@ function QualificationPanel({
   const canWrite = permissions.canWrite && connected && !savedLead.archived;
   const workspace = useContactWorkspace(savedLead.id, connected);
   const actionsButton = useRef<HTMLButtonElement>(null);
+  const qualification = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (initialAction === "qualify") qualification.current?.scrollIntoView({ block: "center" });
+  }, [initialAction]);
   const [taskOpen, setTaskOpen] = useState(false);
   async function onPersist(contact: AdminCrmLead, updates: Partial<AdminCrmLead>) {
     const ok = await persistContact(contact, updates);
     if (ok) workspace.reload();
     return ok;
   }
-  const [activeTab, setActiveTab] = useState<ContactDetailTab>("overview");
-  const [modal, setModalState] = useState<"actions" | "edit" | "interest" | "owner" | "duplicate" | "archive" | "archive-suggestion" | "delete" | null>(null);
+  const [activeTab, setActiveTab] = useState<ContactDetailTab>(initialAction === "follow-up" ? "activities" : "overview");
+  const [modal, setModalState] = useState<"actions" | "edit" | "interest" | "owner" | "duplicate" | "archive" | "archive-suggestion" | "delete" | null>(initialAction === "assign" && canWrite && permissions.canAssign ? "owner" : null);
   const setModal: typeof setModalState = value => { setDraft({}); setModalState(value); };
   const [assignmentReason, setAssignmentReason] = useState("");
   const [deleteConfirmed, setDeleteConfirmed] = useState(false);
@@ -885,7 +890,7 @@ function QualificationPanel({
               <p className="text-sm text-[var(--crm-riviera-text-secondary)]">{lead.interestScore == null ? "Score à renseigner" : lead.interestScoreEstimated ? "Estimation calculée à partir des informations du projet." : "Score renseigné manuellement."}</p>
               {canWrite && <Button type="button" variant="outline" onClick={() => setModal("interest")}>Ajuster le score d’intérêt</Button>}
             </RivieraPanel>
-            <RivieraPanel className="grid content-start gap-4 p-5 sm:p-6"><h3 className="text-lg font-semibold">Qualification commerciale</h3><fieldset disabled={!canWrite} className="grid gap-4"><QualificationControls lead={lead} role={role} qualificationStatus={qualificationStatus} qualificationDisablesProspect={qualificationDisablesProspect} phoneValid={phoneValid} emailValid={emailValid} pendingId={pendingId} onUpdate={onUpdate} onSaveQualification={onSaveQualification} onPersist={onPersist} /></fieldset></RivieraPanel>
+            <RivieraPanel className="grid content-start gap-4 p-5 sm:p-6"><div ref={qualification}><h3 className="text-lg font-semibold">Qualification commerciale</h3></div><fieldset disabled={!canWrite} className="grid gap-4"><QualificationControls lead={lead} role={role} qualificationStatus={qualificationStatus} qualificationDisablesProspect={qualificationDisablesProspect} phoneValid={phoneValid} emailValid={emailValid} pendingId={pendingId} onUpdate={onUpdate} onSaveQualification={onSaveQualification} onPersist={onPersist} /></fieldset></RivieraPanel>
             <ContactTasks state={workspace} canWrite={canWrite} onCreate={() => setTaskOpen(true)} />
           </aside>
         </div>

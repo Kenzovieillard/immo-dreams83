@@ -117,6 +117,9 @@ export function CrmRivieraHeader({
   contactsToQualify,
   contactsReady,
   selectedContact,
+  directoryCount,
+  directoryMenuOpen,
+  onOpenDirectoryMenu,
   onCloseContact,
   contactSearch,
   onContactSearchChange,
@@ -137,6 +140,9 @@ export function CrmRivieraHeader({
   contactsToQualify: number;
   contactsReady: number;
   selectedContact: AdminCrmLead | null;
+  directoryCount?: number;
+  directoryMenuOpen?: boolean;
+  onOpenDirectoryMenu?: () => void;
   onCloseContact: () => void;
   contactSearch: string;
   onContactSearchChange: (value: string) => void;
@@ -157,7 +163,15 @@ export function CrmRivieraHeader({
 
   return (
     <>
-      <header className="sticky top-0 z-30 bg-[var(--crm-riviera-bg-header)] text-white md:hidden">
+      {directoryCount !== undefined ? (
+        <header className="sticky top-0 z-30 flex min-h-[72px] items-center justify-between gap-3 bg-[var(--crm-riviera-bg-surface)] px-4 pt-[env(safe-area-inset-top)] md:hidden">
+          <div className="min-w-0">
+            <h1 className="text-[28px] leading-9 font-bold tracking-tight">Contacts</h1>
+            <p className="text-[13px] leading-[18px] text-[var(--crm-riviera-text-secondary)]">{directoryCount} contact{directoryCount === 1 ? "" : "s"}</p>
+          </div>
+          <Button type="button" className="min-h-12 rounded-2xl bg-[var(--crm-riviera-bg-accent)] px-5 font-semibold text-[var(--crm-riviera-text-primary)] hover:bg-[#cedbc8]" aria-haspopup="dialog" aria-expanded={directoryMenuOpen} onClick={onOpenDirectoryMenu}>Menu</Button>
+        </header>
+      ) : <header className="sticky top-0 z-30 bg-[var(--crm-riviera-bg-header)] text-white md:hidden">
         <div className="grid gap-2 px-5 py-4">
           <div className="flex min-h-5 items-center justify-between gap-4 text-[11px] font-medium">
             <span className="min-w-0 truncate tracking-[0.08em]">{agencyName}</span>
@@ -194,9 +208,9 @@ export function CrmRivieraHeader({
             ) : null}
           </div>
         </div>
-      </header>
+      </header>}
 
-      <aside className="fixed inset-y-0 left-0 z-50 hidden w-60 flex-col overflow-y-auto bg-[var(--crm-riviera-bg-header)] px-5 py-6 text-white md:flex">
+      <aside className={cn("fixed inset-y-0 left-0 z-50 hidden w-60 flex-col overflow-y-auto bg-[var(--crm-riviera-bg-header)] px-5 py-6 text-white md:flex", activeTab === "contacts" && "md:max-xl:w-48 md:max-xl:px-3")}>
         <div>
           <p className="break-words text-lg font-bold tracking-[-0.03em]">{agencyName}</p>
           <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#b8c7b9]">CRM Riviera v2</p>
@@ -244,7 +258,7 @@ export function CrmRivieraHeader({
         </div>
       </aside>
 
-      <header className="sticky top-0 z-40 hidden min-h-[72px] border-b border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)]/95 backdrop-blur md:ml-60 md:flex md:items-center">
+      <header className={cn("sticky top-0 z-40 hidden min-h-[72px] border-b border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)]/95 backdrop-blur md:ml-60 md:flex md:items-center", activeTab === "contacts" && "md:max-xl:ml-48")}>
         <div className="flex w-full items-center justify-between gap-5 px-6 py-3 lg:px-8">
           <div className="relative w-full max-w-xl">
             <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[var(--crm-riviera-text-secondary)]" />

@@ -42,7 +42,8 @@ import {
   CrmMobileNavigation,
   type CrmTab,
 } from "@/components/admin/crm-mobile-navigation";
-import { CrmRivieraContacts } from "@/components/admin/crm-riviera-contacts";
+import { CrmRivieraContacts, type ContactDirectoryCommands } from "@/components/admin/crm-riviera-contacts";
+import { contactPermissions } from "@/lib/contact-rules";
 import { CrmRivieraHeader } from "@/components/admin/crm-riviera-header";
 import { StatisticsSidebarLinks, StatisticsWorkspace } from "@/components/admin/statistics/statistics-workspace";
 import { SettingsWorkspace } from "@/components/admin/settings/settings-workspace";
@@ -3787,6 +3788,7 @@ function LeadManager({
   contactQueue,
   contactOwner,
   contactMissing,
+  directoryCommandsRef,
   onContactSearchChange = () => {},
   selectedContactId = null,
   onSelectedContactChange = () => {},
@@ -3810,6 +3812,7 @@ function LeadManager({
   contactQueue?: string;
   contactOwner?: string;
   contactMissing?: string;
+  directoryCommandsRef?: React.RefObject<ContactDirectoryCommands | null>;
   onContactSearchChange?: (value: string) => void;
   selectedContactId?: string | null;
   onSelectedContactChange?: (id: string | null) => void;
@@ -3976,6 +3979,7 @@ function LeadManager({
           setFeedback("Fiche contact mise à jour.");
         }}
         initialMissing={contactMissing}
+        directoryCommandsRef={directoryCommandsRef}
         onSearchChange={onContactSearchChange}
         selectedContactId={selectedContactId}
         onSelectedContactChange={onSelectedContactChange}
@@ -4624,6 +4628,8 @@ export function AdminDashboard({ contacts, estimations, activities: initialActiv
     return () => window.removeEventListener("popstate", restoreTab);
   }, []);
   const [contactCreateOpen, setContactCreateOpen] = useState(false);
+  const [contactsMenuOpen, setContactsMenuOpen] = useState(false);
+  const contactsCommands = useRef<ContactDirectoryCommands>(null);
   const [contactSearch, setContactSearch] = useState(initialSearch);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(initialContactId);
   const [propertyCreateOpen, setPropertyCreateOpen] = useState(false);
@@ -4918,6 +4924,7 @@ export function AdminDashboard({ contacts, estimations, activities: initialActiv
     window.scrollTo({ top: 0 });
   }
 
+  const contactsDirectory = activeTab === "contacts" && !selectedContact;
   const mobileQuickAction =
     activeTab === "contacts"
       ? {
@@ -4953,7 +4960,7 @@ export function AdminDashboard({ contacts, estimations, activities: initialActiv
 
   return (
     <main
-      className="crm-riviera min-h-dvh overflow-x-clip bg-[var(--crm-riviera-bg-canvas)] pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8"
+      className={cn("crm-riviera min-h-dvh overflow-x-clip bg-[var(--crm-riviera-bg-canvas)] md:pb-8", contactsDirectory ? "pb-[calc(9rem+env(safe-area-inset-bottom))]" : "pb-[calc(6rem+env(safe-area-inset-bottom))]")}
       style={crmRivieraStyle}
     >
       <CrmRivieraHeader
@@ -4971,13 +4978,16 @@ export function AdminDashboard({ contacts, estimations, activities: initialActiv
         contactsToQualify={metrics.contactsToQualify}
         contactsReady={metrics.contactsReadyForPipeline}
         selectedContact={selectedContact}
+        directoryCount={contactsDirectory ? contactLeads.filter((contact) => !contact.archived).length : undefined}
+        onOpenDirectoryMenu={() => setContactsMenuOpen(true)}
+        directoryMenuOpen={contactsMenuOpen}
         onCloseContact={() => setSelectedContactId(null)}
         contactSearch={contactSearch}
         onContactSearchChange={setContactSearch}
         onCreateContact={openContactCreation}
         onLogout={() => afterPropertyCreation(() => void logout())}
       />
-      <div className="mx-auto w-full min-w-0 px-3 py-4 sm:px-6 sm:py-6 md:ml-60 md:w-[calc(100%-15rem)] lg:px-8 xl:px-10 xl:py-8">
+      <div className={cn("mx-auto w-full min-w-0 px-3 py-4 sm:px-6 sm:py-6 md:ml-60 md:w-[calc(100%-15rem)] lg:px-8 xl:py-8", activeTab === "contacts" ? "max-sm:px-4 md:max-xl:ml-48 md:max-xl:w-[calc(100%-12rem)] xl:px-8" : "xl:px-10")}>
 
         {!connected ? (
           <section
@@ -5077,6 +5087,7 @@ export function AdminDashboard({ contacts, estimations, activities: initialActiv
                   contactQueue={initialContactQueue}
                   contactOwner={initialContactOwner}
                   contactMissing={initialContactMissing}
+                  directoryCommandsRef={contactsCommands}
                   onContactSearchChange={setContactSearch}
                   selectedContactId={selectedContactId}
                   onSelectedContactChange={setSelectedContactId}
@@ -5176,6 +5187,12 @@ export function AdminDashboard({ contacts, estimations, activities: initialActiv
         onTabChange={changeTab}
         onLogout={() => afterPropertyCreation(() => void logout())}
         quickAction={mobileQuickAction}
+        directory={contactsDirectory ? {
+          open: contactsMenuOpen, onOpenChange: setContactsMenuOpen,
+          canCreate: connected && contactPermissions(userRole).canWrite,
+          onExport: contactPermissions(userRole).canExport ? () => contactsCommands.current?.exportCurrent() : undefined,
+          onReviewDuplicates: () => contactsCommands.current?.reviewDuplicates(),
+        } : undefined}
       />
     </main>
   );

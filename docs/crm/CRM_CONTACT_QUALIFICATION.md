@@ -20,6 +20,10 @@ Utilisez **Nouveau contact** pour créer une fiche et **Plus d’actions → Mod
 
 La migration `202612010001_update_contact_with_search.sql` ajoute la sauvegarde conjointe de la fiche et de sa recherche principale. Elle doit être appliquée avant de publier la nouvelle interface.
 
+## Répertoire et recherche
+
+La vue Liste est proposée à partir de 1 440 px. La vue Bento présente les mêmes résultats, filtres et sélections. Sur mobile, le menu donne accès aux statistiques, à l’export et aux doublons potentiels. Le bouton **Créer** ouvre directement la modale. Le compteur de pagination donne accès à la taille de page et au saut de page.
+
 ## Règles automatiques
 
 - Les rôles sont préremplis à partir du type de demande.

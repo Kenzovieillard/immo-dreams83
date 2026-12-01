@@ -11,6 +11,8 @@ import {
   FileText,
   Handshake,
   ContactRound,
+  Copy,
+  Download,
   History,
   LayoutDashboard,
   ListChecks,
@@ -31,6 +33,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { commercialLinks } from "@/lib/commercial-navigation";
+import { statisticsHref } from "@/lib/statistics";
 
 export type CrmTab =
   | "overview"
@@ -123,6 +126,7 @@ export function CrmMobileNavigation({
   guardCommercialNavigation,
   onLogout,
   quickAction,
+  directory,
 }: {
   activeTab: CrmTab;
   onTabChange: (tab: CrmTab) => void;
@@ -133,8 +137,17 @@ export function CrmMobileNavigation({
     icon: LucideIcon;
     onClick: () => void;
   };
+  directory?: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    canCreate: boolean;
+    onExport?: () => void;
+    onReviewDuplicates: () => void;
+  };
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [localMenuOpen, setLocalMenuOpen] = useState(false);
+  const menuOpen = directory?.open ?? localMenuOpen;
+  const setMenuOpen = directory?.onOpenChange ?? setLocalMenuOpen;
   const secondaryActive = secondaryItems.some((item) => item.value === activeTab);
   const actionEmphasized = activeTab === "overview" || secondaryActive;
   const QuickActionIcon = quickAction?.icon;
@@ -173,8 +186,15 @@ export function CrmMobileNavigation({
             );
           })}
 
+          {directory && (
+            <button type="button" aria-label="Créer un contact" disabled={!directory.canCreate} onClick={quickAction?.onClick}
+              className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-2xl bg-[var(--crm-riviera-bg-action)] text-xs font-medium text-white disabled:opacity-50">
+              <span className="grid size-9 place-items-center rounded-full bg-[var(--crm-riviera-bg-accent)] text-[var(--crm-riviera-text-action)]"><Plus className="size-6" aria-hidden="true" /></span>
+              Créer
+            </button>
+          )}
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-            <SheetTrigger
+            {!directory && <SheetTrigger
               render={
                 <button
                   type="button"
@@ -197,16 +217,16 @@ export function CrmMobileNavigation({
                 <Plus className="size-6" />
               </span>
               <span>Action</span>
-            </SheetTrigger>
+            </SheetTrigger>}
             <SheetContent
               side="bottom"
-              className="crm-riviera max-h-[82dvh] rounded-t-2xl border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-canvas)] pb-[env(safe-area-inset-bottom)]"
+              className="crm-riviera max-h-[82dvh] overflow-y-auto rounded-t-2xl border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-canvas)] pb-[env(safe-area-inset-bottom)]"
             >
               <SheetHeader className="border-b border-[var(--crm-riviera-border-default)] px-4 pt-5 pb-4 pr-14 text-left">
-                <SheetTitle className="text-lg font-bold text-[var(--crm-riviera-text-primary)]">Actions et outils</SheetTitle>
-                <SheetDescription>Les commandes utiles restent accessibles avec le pouce droit.</SheetDescription>
+                <SheetTitle className="text-lg font-bold text-[var(--crm-riviera-text-primary)]">{directory ? "Menu du CRM" : "Actions et outils"}</SheetTitle>
+                <SheetDescription className="sr-only">Navigation et actions du CRM</SheetDescription>
               </SheetHeader>
-              {quickAction && QuickActionIcon ? (
+              {quickAction && QuickActionIcon && !directory ? (
                 <div className="px-4">
                   <Button
                     type="button"
@@ -221,6 +241,10 @@ export function CrmMobileNavigation({
                   </Button>
                 </div>
               ) : null}
+              {directory && <div className="grid grid-cols-2 gap-2 px-4">
+                {directory.onExport && <Button type="button" variant="outline" className="min-h-12" onClick={() => { directory.onExport?.(); setMenuOpen(false); }}><Download className="size-4" /> Exporter</Button>}
+                <Button type="button" variant="outline" className="min-h-12" onClick={() => { directory.onReviewDuplicates(); setMenuOpen(false); }}><Copy className="size-4" /> Dédoublonnage</Button>
+              </div>}
               <div className="grid grid-cols-2 gap-2 px-4">
                 {commercialLinks.map((item) => {
                   const Icon = commercialIcons[item.key];
@@ -234,6 +258,11 @@ export function CrmMobileNavigation({
                 {secondaryItems.map((item) => {
                   const Icon = item.icon;
                   const active = activeTab === item.value;
+                  if (directory && item.value === "statistics") return (
+                    <Link key={item.value} href={statisticsHref("contacts")} onClick={() => setMenuOpen(false)} className="flex min-h-20 flex-col items-start justify-between rounded-2xl border border-[var(--crm-riviera-border-default)] bg-[var(--crm-riviera-bg-surface)] p-3 text-sm font-semibold">
+                      <Icon className="size-5" aria-hidden="true" />Statistiques
+                    </Link>
+                  );
 
                   return (
                     <button

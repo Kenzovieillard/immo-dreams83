@@ -684,7 +684,7 @@ async function main() {
     await page
       .getByRole("textbox", { name: "Rechercher un contact", exact: true })
       .fill("hyeres");
-    await page.getByRole("button", { name: "Vue cartes", exact: true }).click();
+    await page.getByRole("button", { name: "Vue Bento", exact: true }).click();
     assert.match(await page.getByRole("combobox", { name: "Filtrer par rôle" }).innerText(), /Tous les rôles/);
     assert.match(await page.getByRole("combobox", { name: "Filtrer par vendeur" }).innerText(), /Tous les vendeurs/);
     await page
