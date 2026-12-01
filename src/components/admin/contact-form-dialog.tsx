@@ -15,6 +15,17 @@ const sections = [
   ["commercial", "Suivi commercial", "Suivi"],
 ] as const;
 
+function revealInForm(body: HTMLElement, target: HTMLElement, alignStart = false) {
+  const area = body.getBoundingClientRect();
+  const field = target.getBoundingClientRect();
+  const padding = parseFloat(window.getComputedStyle(body).scrollPaddingTop) || 0;
+  const above = field.top - area.top - padding;
+  const below = field.bottom - area.bottom + padding;
+  const offset = alignStart || above < 0 ? above : Math.max(0, below);
+  const smooth = alignStart && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (offset) body.scrollBy({ top: offset, behavior: smooth ? "smooth" : "instant" });
+}
+
 export type ContactFormInitial = {
   form: ContactFormState;
   searchId: string | null;
@@ -39,6 +50,7 @@ export function ContactFormDialog({
 }) {
   const identity = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
   const focusedBeforeConfirmation = useRef<HTMLElement | null>(null);
@@ -71,12 +83,10 @@ export function ContactFormDialog({
       if (!element || !viewport || viewport.scale > 1) return;
       element.style.setProperty("--contact-viewport-height", viewport.height + "px");
       element.style.setProperty("--contact-viewport-top", viewport.offsetTop + "px");
+      element.toggleAttribute("data-short-viewport", viewport.height <= 600);
       const active = document.activeElement;
-      if (active instanceof HTMLElement && active.matches("input, textarea, select") && element.contains(active)) {
-        const container = active.closest("." + styles.body);
-        const area = container?.getBoundingClientRect();
-        const field = active.getBoundingClientRect();
-        if (area && (field.bottom > area.bottom || field.top < area.top)) active.scrollIntoView({ block: "nearest" });
+      if (body.current && active instanceof HTMLElement && active.matches("input, textarea, select") && body.current.contains(active)) {
+        revealInForm(body.current, active);
       }
     }
     fitViewport();
@@ -135,7 +145,7 @@ export function ContactFormDialog({
     window.requestAnimationFrame(() => {
       const invalid = dialog.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
       invalid?.focus({ preventScroll: true });
-      invalid?.scrollIntoView({ block: "nearest" });
+      if (body.current && invalid) revealInForm(body.current, invalid);
     });
   }
 
@@ -188,7 +198,7 @@ export function ContactFormDialog({
   function goTo(section: typeof sections[number][0]) {
     const target = document.getElementById(sectionId(section));
     target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    if (body.current && target) revealInForm(body.current, target, true);
   }
 
   function containTabFocus(event: KeyboardEvent<HTMLDialogElement>) {
@@ -209,9 +219,12 @@ export function ContactFormDialog({
     <form className={styles.form} noValidate aria-busy={saving} onSubmit={submit}>
       <header className={styles.header}>
         <div className="min-w-0">
-          <h2 id={identity + "-title"} className={styles.title}>{title}</h2>
+          <h2 id={identity + "-title"} aria-label={title} className={styles.title}>
+            <span className={styles.fullTitle}>{title}</span>
+            <span className={styles.compactTitle} aria-hidden="true">{id ? "Modifier le contact" : "Nouveau contact"}</span>
+          </h2>
           <p id={identity + "-description"} className={styles.description}>{id ? "Mettez à jour ses coordonnées et les critères de son projet." : "Renseignez ses coordonnées, puis précisez son projet immobilier."}</p>
-          {initial?.updatedAt && <p className={styles.help}>Dernière modification le {new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" }).format(new Date(initial.updatedAt))}</p>}
+          {initial?.updatedAt && <p className={styles.help + " " + styles.updated}>Dernière modification le {new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" }).format(new Date(initial.updatedAt))}</p>}
         </div>
         <Button ref={closeButton} type="button" aria-label="Fermer le formulaire" disabled={saving} onClick={requestClose} className={rivieraSecondaryButtonClass + " " + styles.close}>
           <span className={styles.longLabel}>Fermer</span><X className="size-4" aria-hidden="true" />
@@ -222,7 +235,7 @@ export function ContactFormDialog({
           <span className={styles.longLabel}>{full}</span><span className={styles.shortLabel}>{short}</span>
         </button>)}
       </nav>}
-      <div className={styles.body}>
+      <div ref={body} className={styles.body}>
         {ready ? <fieldset disabled={saving || confirmDiscard} className="min-w-0">
           <ContactFormFields form={form} update={update} errors={errors} team={team} canAssign={canAssign} sectionId={sectionId}
             autofillAddress={!id || changed.includes("postalCode")} autofillSearch={!id || changed.includes("searchPostalCode")}
@@ -233,12 +246,12 @@ export function ContactFormDialog({
         </div> : <p role="status">Chargement de la fiche…</p>}
       </div>
       <footer className={styles.footer}>
-        <div className={styles.footerText}>
+        <div className={styles.footerText + (confirmDiscard || showSummary ? "" : " " + styles.footerHint)}>
           {confirmDiscard ? <p role="alert" className="text-sm font-semibold">Abandonner les modifications de ce formulaire ?</p>
-            : showSummary ? <p role="alert" className={styles.error}>{summary || "Vérifiez les champs signalés. " + showSummary}</p>
+            : showSummary ? <p role="alert" className={styles.error}>{summary || "Vérifiez les champs signalés."}</p>
             : <p className={styles.help}>* Nom et téléphone obligatoires</p>}
-          {saving && <span role="status" className="sr-only">Enregistrement en cours</span>}
         </div>
+        {saving && <span role="status" className="sr-only">Enregistrement en cours</span>}
         <div className={styles.actions}>
           {confirmDiscard ? <>
             <Button ref={keepButton} type="button" className={rivieraSecondaryButtonClass} onClick={cancelDiscard}>Continuer la saisie</Button>

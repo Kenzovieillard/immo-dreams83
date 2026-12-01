@@ -783,6 +783,51 @@ async function main() {
       }
       if (width === 1440 || width === 390) await contactDialog.screenshot({ path: join(reportDir, "modale-contact-" + width + ".png") });
     }
+    for (const [width, height] of [[390, 250], [1024, 215]]) {
+      await page.setViewportSize({ width, height });
+      const available = await contactDialog.evaluate((element) => {
+        const dialog = element.getBoundingClientRect();
+        const body = element.querySelector<HTMLElement>("form > div")!;
+        const style = window.getComputedStyle(body);
+        const footer = element.querySelector("footer")!.getBoundingClientRect();
+        return {
+          footerVisible: footer.bottom <= dialog.bottom + 1,
+          fieldSpace: body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+        };
+      });
+      assert(available.footerVisible && available.fieldSpace >= 48, JSON.stringify({ width, height, ...available }));
+    }
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const keyboardViewport = await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperties(viewport, {
+        height: { configurable: true, value: 300 },
+        offsetTop: { configurable: true, value: 20 },
+      });
+      try {
+        viewport.dispatchEvent(new Event("resize"));
+        const dialog = document.querySelector("dialog[open]")!.getBoundingClientRect();
+        return { top: dialog.top, bottom: dialog.bottom };
+      } finally {
+        Reflect.deleteProperty(viewport, "height");
+        Reflect.deleteProperty(viewport, "offsetTop");
+        viewport.dispatchEvent(new Event("resize"));
+      }
+    });
+    assert.deepEqual(keyboardViewport, { top: 36, bottom: 304 });
+    await page.setViewportSize({ width: 390, height: 250 });
+    const pageScroll = await page.evaluate(() => window.scrollY);
+    await contactDialog.getByRole("button", { name: "Projet", exact: true }).click();
+    await page.waitForFunction(() => (document.querySelector("dialog[open] form > div")?.scrollTop ?? 0) > 0);
+    assert.equal(await page.evaluate(() => window.scrollY), pageScroll);
+    await contactDialog.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await page.waitForFunction(() => {
+      const active = document.activeElement;
+      const body = document.querySelector("dialog[open] form > div")?.getBoundingClientRect();
+      const field = active?.getBoundingClientRect();
+      return active?.id === "contact-lastName" && body && field && field.top >= body.top && field.bottom <= body.bottom;
+    });
+    pass("Hauteur réduite sur ordinateur et mobile : actions visibles, clavier et raccourcis internes");
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.mouse.click(10, 10);
     assert(await contactDialog.isVisible());
